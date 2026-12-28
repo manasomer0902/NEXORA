@@ -314,14 +314,13 @@ export default function CartPage() {
             </p>
 
             {/* Checkout will be implemented in Phase 09. */}
-            <button
-              type="button"
-              className="shopping-primary-button cart-checkout-button"
-              disabled
-              title="Checkout will be available in Phase 09"
+            <Link
+                to="/account/checkout"
+                className="shopping-primary-button cart-checkout-button"
             >
-              Checkout coming soon
-            </button>
+                Proceed to checkout
+                <ArrowRight size={16} />
+            </Link>
 
             <Link
               to="/collections"

@@ -60,6 +60,8 @@ const RegisterPage = lazy(() => import("./pages/RegisterPage"));
 const AccountPage = lazy(() => import("./pages/AccountPage"));
 const OrderDetailsPage = lazy(() => import("./pages/OrderDetailsPage"));
 
+const CheckoutPage = lazy(() => import("./pages/CheckoutPage"));
+
 const fadeUp = {
   hidden: { opacity: 0, y: 24 },
   visible: { opacity: 1, y: 0 },
@@ -1053,6 +1055,17 @@ function AccountRoutes({
               onRefresh={refreshUser}
             />
 
+            <Footer />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/account/checkout"
+        element={
+          <ProtectedRoute user={user} loading={loading}>
+            <Header />
+            <CheckoutPage />
             <Footer />
           </ProtectedRoute>
         }

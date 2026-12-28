@@ -1,18 +1,20 @@
-import { Routes, Route } from "react-router-dom";
-import { useCallback } from "react";
-import LoginPage from "./pages/LoginPage";
-import RegisterPage from "./pages/RegisterPage";
-import AccountPage from "./pages/AccountPage";
-import OrderDetailsPage from "./pages/OrderDetailsPage";
-import ProtectedRoute from "./components/common/ProtectedRoute";
-import { getCurrentCustomer, logoutCustomer } from "./services/account";
 
-import { useEffect, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+} from "react";
+
+import { Routes, Route } from "react-router-dom";
+
 import {
   AnimatePresence,
   motion,
   useReducedMotion,
 } from "motion/react";
+
 import {
   ArrowRight,
   ArrowUpRight,
@@ -28,37 +30,55 @@ import {
 } from "lucide-react";
 
 import SocialLinks from "./components/common/SocialLinks";
-import CataloguePage from "./pages/CataloguePage";
-import { getCatalogueCategories } from "./services/catalogue";
-
-import ProductPage from "./pages/ProductPage";
-import CartPage from "./pages/CartPage";
-import WishlistPage from "./pages/WishlistPage";
+import ProtectedRoute from "./components/common/ProtectedRoute";
 
 import { useShopping } from "./hooks/useShopping";
 
+import { getCatalogueCategories } from "./services/catalogue";
 import {
   getStorefrontHome,
   subscribeToNewsletter,
 } from "./services/storefront";
 
+import {
+  getCurrentCustomer,
+  logoutCustomer,
+} from "./services/account";
+
 import { siteConfig } from "./config/siteConfig";
 
 import "./App.css";
+
+// Lazy-loaded route pages
+const CataloguePage = lazy(() => import("./pages/CataloguePage"));
+const ProductPage = lazy(() => import("./pages/ProductPage"));
+const CartPage = lazy(() => import("./pages/CartPage"));
+const WishlistPage = lazy(() => import("./pages/WishlistPage"));
+
+const LoginPage = lazy(() => import("./pages/LoginPage"));
+const RegisterPage = lazy(() => import("./pages/RegisterPage"));
+const AccountPage = lazy(() => import("./pages/AccountPage"));
+const OrderDetailsPage = lazy(() => import("./pages/OrderDetailsPage"));
 
 const fadeUp = {
   hidden: { opacity: 0, y: 24 },
   visible: { opacity: 1, y: 0 },
 };
 
+// Shared brand identity
 function BrandMark() {
   return (
-    <a className="brand" href="/" aria-label={`${siteConfig.brand.name} home`}>
+    <a
+      className="brand"
+      href="/"
+      aria-label={`${siteConfig.brand.name} home`}
+    >
       <img
         src={siteConfig.brand.logo}
         alt=""
         className="brand-icon"
       />
+
       <span>
         {siteConfig.brand.name}
         <span className="brand-dot">.</span>
@@ -67,6 +87,7 @@ function BrandMark() {
   );
 }
 
+// Announcement bar
 function AnnouncementBar({ announcement }) {
   if (!announcement?.message || announcement?.is_active === false) {
     return null;
@@ -75,6 +96,7 @@ function AnnouncementBar({ announcement }) {
   return (
     <div className="announcement-bar">
       <p>{announcement.message}</p>
+
       {announcement.link_url && (
         <a href={announcement.link_url}>
           {announcement.link_label || "Discover more"}
@@ -85,15 +107,18 @@ function AnnouncementBar({ announcement }) {
   );
 }
 
+// Main navigation
 function Header({ categories = [] }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [activeCategory, setActiveCategory] = useState(null);
+
   const { cartCount } = useShopping();
 
   useEffect(() => {
     document.body.classList.toggle("menu-open", mobileOpen);
+
     return () => document.body.classList.remove("menu-open");
   }, [mobileOpen]);
 
@@ -119,6 +144,7 @@ function Header({ categories = [] }) {
           className={`header-search ${searchOpen ? "search-expanded" : ""}`}
           onSubmit={(event) => {
             event.preventDefault();
+
             if (searchTerm.trim()) {
               window.location.href =
                 `/search?q=${encodeURIComponent(searchTerm.trim())}`;
@@ -126,12 +152,14 @@ function Header({ categories = [] }) {
           }}
         >
           <Search size={17} />
+
           <input
             aria-label="Search products"
             placeholder="Search for products, brands and more"
             value={searchTerm}
             onChange={(event) => setSearchTerm(event.target.value)}
           />
+
           <button type="submit" className="search-submit">
             Search
           </button>
@@ -145,13 +173,28 @@ function Header({ categories = [] }) {
           >
             <Search />
           </button>
-          <a className="icon-button desktop-action" href="/account" aria-label="Account">
+
+          <a
+            className="icon-button desktop-action"
+            href="/account"
+            aria-label="Account"
+          >
             <UserRound />
           </a>
-          <a className="icon-button desktop-action" href="/wishlist" aria-label="Wishlist">
+
+          <a
+            className="icon-button desktop-action"
+            href="/wishlist"
+            aria-label="Wishlist"
+          >
             <Heart />
           </a>
-          <a className="icon-button cart-action" href="/cart" aria-label="Shopping bag">
+
+          <a
+            className="icon-button cart-action"
+            href="/cart"
+            aria-label="Shopping bag"
+          >
             <ShoppingBag />
             <span className="cart-count">{cartCount}</span>
           </a>
@@ -167,6 +210,7 @@ function Header({ categories = [] }) {
             exit={{ opacity: 0, height: 0 }}
             onSubmit={(event) => {
               event.preventDefault();
+
               if (searchTerm.trim()) {
                 window.location.href =
                   `/search?q=${encodeURIComponent(searchTerm.trim())}`;
@@ -179,6 +223,7 @@ function Header({ categories = [] }) {
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
             />
+
             <button type="submit" aria-label="Search">
               <ArrowRight size={18} />
             </button>
@@ -188,7 +233,9 @@ function Header({ categories = [] }) {
 
       <nav className={`category-nav ${mobileOpen ? "nav-open" : ""}`}>
         <div className="category-nav-inner container">
-          <a href="/" onClick={closeMenus}>Home</a>
+          <a href="/" onClick={closeMenus}>
+            Home
+          </a>
 
           {categories
             .filter((category) => !category.parent_id)
@@ -214,30 +261,34 @@ function Header({ categories = [] }) {
                     aria-expanded={activeCategory === category.id}
                   >
                     {category.name}
-                    {children.length > 0 && <ChevronDown size={14} />}
+
+                    {children.length > 0 && (
+                      <ChevronDown size={14} />
+                    )}
                   </button>
 
                   <AnimatePresence>
-                    {children.length > 0 && activeCategory === category.id && (
-                      <motion.div
-                        className="category-dropdown"
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 8 }}
-                        transition={{ duration: 0.18 }}
-                      >
-                        {children.map((child) => (
-                          <a
-                            key={child.id}
-                            href={`/category/${child.slug}`}
-                            onClick={closeMenus}
-                          >
-                            {child.name}
-                            <ArrowUpRight size={14} />
-                          </a>
-                        ))}
-                      </motion.div>
-                    )}
+                    {children.length > 0 &&
+                      activeCategory === category.id && (
+                        <motion.div
+                          className="category-dropdown"
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: 8 }}
+                          transition={{ duration: 0.18 }}
+                        >
+                          {children.map((child) => (
+                            <a
+                              key={child.id}
+                              href={`/category/${child.slug}`}
+                              onClick={closeMenus}
+                            >
+                              {child.name}
+                              <ArrowUpRight size={14} />
+                            </a>
+                          ))}
+                        </motion.div>
+                      )}
                   </AnimatePresence>
                 </div>
               );
@@ -260,10 +311,12 @@ function Header({ categories = [] }) {
   );
 }
 
+// Homepage hero
 function HeroSection({ banners = [] }) {
   const activeBanners = banners.filter(
     (banner) => banner.is_active !== false
   );
+
   const banner = activeBanners[0];
 
   return (
@@ -313,6 +366,7 @@ function HeroSection({ banners = [] }) {
               {banner?.link_label || "Explore Collection"}
               <ArrowUpRight size={17} />
             </a>
+
             <a className="hero-text-link" href="/about">
               Discover NEXORA <ArrowRight size={16} />
             </a>
@@ -328,23 +382,37 @@ function HeroSection({ banners = [] }) {
   );
 }
 
-function SectionHeading({ eyebrow, title, description, link, linkLabel }) {
+// Reusable section heading
+function SectionHeading({
+  eyebrow,
+  title,
+  description,
+  link,
+  linkLabel,
+}) {
   return (
     <div className="section-heading">
       <div>
-        {eyebrow && <span className="section-eyebrow">{eyebrow}</span>}
+        {eyebrow && (
+          <span className="section-eyebrow">{eyebrow}</span>
+        )}
+
         <h2>{title}</h2>
+
         {description && <p>{description}</p>}
       </div>
+
       {link && (
         <a className="section-link" href={link}>
-          {linkLabel || "View all"} <ArrowUpRight size={16} />
+          {linkLabel || "View all"}
+          <ArrowUpRight size={16} />
         </a>
       )}
     </div>
   );
 }
 
+// Homepage categories
 function CategorySection({ categories = [] }) {
   const visibleCategories = categories.filter(
     (category) =>
@@ -385,13 +453,17 @@ function CategorySection({ categories = [] }) {
                   <Sparkles size={28} />
                 </div>
               )}
+
               <span className="category-card-arrow">
                 <ArrowUpRight size={19} />
               </span>
             </div>
+
             <div className="category-card-info">
               <h3>{category.name}</h3>
-              {category.description && <p>{category.description}</p>}
+              {category.description && (
+                <p>{category.description}</p>
+              )}
             </div>
           </motion.a>
         ))}
@@ -400,6 +472,7 @@ function CategorySection({ categories = [] }) {
   );
 }
 
+// Reusable product card
 function ProductCard({ product }) {
   const image =
     product.primary_image_url ||
@@ -412,7 +485,10 @@ function ProductCard({ product }) {
       whileHover={{ y: -5 }}
       transition={{ duration: 0.22 }}
     >
-      <a href={`/product/${product.slug}`} className="product-image-wrap">
+      <a
+        href={`/product/${product.slug}`}
+        className="product-image-wrap"
+      >
         {image ? (
           <img src={image} alt={product.name} loading="lazy" />
         ) : (
@@ -432,11 +508,15 @@ function ProductCard({ product }) {
 
       <div className="product-card-info">
         {product.category_name && (
-          <span className="product-category">{product.category_name}</span>
+          <span className="product-category">
+            {product.category_name}
+          </span>
         )}
+
         <a href={`/product/${product.slug}`}>
           <h3>{product.name}</h3>
         </a>
+
         <div className="product-price">
           <strong>
             {new Intl.NumberFormat("en-IN", {
@@ -445,6 +525,7 @@ function ProductCard({ product }) {
               maximumFractionDigits: 0,
             }).format(Number(product.price || 0))}
           </strong>
+
           {product.compare_at_price > product.price && (
             <del>
               {new Intl.NumberFormat("en-IN", {
@@ -460,6 +541,7 @@ function ProductCard({ product }) {
   );
 }
 
+// Homepage product sections
 function ProductSection({ section }) {
   const products = section.products || [];
 
@@ -484,21 +566,38 @@ function ProductSection({ section }) {
   );
 }
 
+// Homepage promotion
 function PromotionSection({ promotion }) {
-  if (!promotion?.image_url || promotion.is_active === false) return null;
+  if (!promotion?.image_url || promotion.is_active === false) {
+    return null;
+  }
 
   return (
     <section className="promotion-section container">
       <div className="promotion-image">
-        <img src={promotion.image_url} alt={promotion.image_alt || promotion.title} />
+        <img
+          src={promotion.image_url}
+          alt={promotion.image_alt || promotion.title}
+        />
+
         <div className="promotion-content">
           {promotion.eyebrow && (
-            <span className="section-eyebrow">{promotion.eyebrow}</span>
+            <span className="section-eyebrow">
+              {promotion.eyebrow}
+            </span>
           )}
+
           <h2>{promotion.title}</h2>
-          {promotion.description && <p>{promotion.description}</p>}
+
+          {promotion.description && (
+            <p>{promotion.description}</p>
+          )}
+
           {promotion.link_url && (
-            <a className="button button-primary" href={promotion.link_url}>
+            <a
+              className="button button-primary"
+              href={promotion.link_url}
+            >
               {promotion.link_label || "Discover more"}
               <ArrowUpRight size={17} />
             </a>
@@ -509,6 +608,7 @@ function PromotionSection({ promotion }) {
   );
 }
 
+// Customer testimonials
 function TestimonialsSection({ testimonials = [] }) {
   const visible = testimonials.filter(
     (item) => item.is_active !== false
@@ -528,10 +628,19 @@ function TestimonialsSection({ testimonials = [] }) {
         <div className="testimonial-grid">
           {visible.map((item) => (
             <article className="testimonial-card" key={item.id}>
-              <div className="testimonial-stars" aria-label={`${item.rating || 5} out of 5 stars`}>
-                {"★".repeat(Math.max(0, Math.min(5, item.rating || 5)))}
+              <div
+                className="testimonial-stars"
+                aria-label={`${item.rating || 5} out of 5 stars`}
+              >
+                {"★".repeat(
+                  Math.max(0, Math.min(5, item.rating || 5))
+                )}
               </div>
-              <blockquote>{item.message || item.review}</blockquote>
+
+              <blockquote>
+                {item.message || item.review}
+              </blockquote>
+
               <div className="testimonial-author">
                 <strong>{item.customer_name}</strong>
                 {item.subtitle && <span>{item.subtitle}</span>}
@@ -544,12 +653,14 @@ function TestimonialsSection({ testimonials = [] }) {
   );
 }
 
+// Newsletter subscription
 function NewsletterSection() {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState("idle");
 
   async function handleSubmit(event) {
     event.preventDefault();
+
     if (!email.trim()) return;
 
     setStatus("loading");
@@ -567,14 +678,24 @@ function NewsletterSection() {
     <section className="newsletter-section">
       <div className="container newsletter-inner">
         <div className="newsletter-copy">
-          <span className="section-eyebrow">THE NEXORA LETTER</span>
+          <span className="section-eyebrow">
+            THE NEXORA LETTER
+          </span>
+
           <h2>A little more inspiration.</h2>
-          <p>Be the first to hear about new collections and updates.</p>
+
+          <p>
+            Be the first to hear about new collections and updates.
+          </p>
         </div>
 
-        <form className="newsletter-form" onSubmit={handleSubmit}>
+        <form
+          className="newsletter-form"
+          onSubmit={handleSubmit}
+        >
           <div className="newsletter-input-wrap">
             <Mail size={18} />
+
             <input
               type="email"
               required
@@ -583,16 +704,22 @@ function NewsletterSection() {
               placeholder="Enter your email address"
               aria-label="Email address"
             />
-            <button type="submit" disabled={status === "loading"}>
+
+            <button
+              type="submit"
+              disabled={status === "loading"}
+            >
               {status === "loading" ? "Joining..." : "Subscribe"}
               <ArrowUpRight size={16} />
             </button>
           </div>
+
           {status === "success" && (
             <p className="form-message success-message">
               Thank you for subscribing.
             </p>
           )}
+
           {status === "error" && (
             <p className="form-message error-message">
               We couldn't complete your subscription. Please try again.
@@ -604,15 +731,18 @@ function NewsletterSection() {
   );
 }
 
+// Footer
 function Footer() {
   return (
     <footer className="site-footer">
       <div className="container footer-main">
         <div className="footer-brand-column">
           <BrandMark />
+
           <p>
             A considered destination for technology, fashion and modern living.
           </p>
+
           <SocialLinks className="footer-socials" />
         </div>
 
@@ -639,25 +769,37 @@ function Footer() {
       </div>
 
       <div className="container footer-bottom">
-        <span>© {new Date().getFullYear()} NEXORA. All rights reserved.</span>
+        <span>
+          © {new Date().getFullYear()} NEXORA. All rights reserved.
+        </span>
+
         <span>Designed for everyday living.</span>
       </div>
     </footer>
   );
 }
 
+// Storefront loading skeleton
 function StorefrontLoading() {
   return (
-    <div className="storefront-loading container" aria-label="Loading storefront">
+    <div
+      className="storefront-loading container"
+      aria-label="Loading storefront"
+    >
       <div className="loading-line loading-wide" />
       <div className="loading-line" />
+
       <div className="loading-cards">
-        <div /><div /><div /><div />
+        <div />
+        <div />
+        <div />
+        <div />
       </div>
     </div>
   );
 }
 
+// Homepage
 function HomePage() {
   const [home, setHome] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -696,6 +838,7 @@ function HomePage() {
   }
 
   const data = home || {};
+
   const sections = (data.sections || []).filter(
     (section) => section.is_active !== false
   );
@@ -703,6 +846,7 @@ function HomePage() {
   return (
     <>
       <AnnouncementBar announcement={data.announcement} />
+
       <Header categories={data.categories || []} />
 
       <main>
@@ -723,7 +867,9 @@ function HomePage() {
 
         <PromotionSection promotion={data.promotion} />
 
-        <TestimonialsSection testimonials={data.testimonials || []} />
+        <TestimonialsSection
+          testimonials={data.testimonials || []}
+        />
 
         <NewsletterSection />
       </main>
@@ -733,6 +879,7 @@ function HomePage() {
   );
 }
 
+// Catalogue layout
 function CatalogueLayout() {
   const [categories, setCategories] = useState([]);
 
@@ -771,6 +918,7 @@ function CatalogueLayout() {
   );
 }
 
+// Product layout
 function CatalogueLayoutWithProduct() {
   return (
     <>
@@ -781,6 +929,7 @@ function CatalogueLayoutWithProduct() {
   );
 }
 
+// Cart layout
 function CatalogueLayoutWithCart() {
   return (
     <>
@@ -791,6 +940,7 @@ function CatalogueLayoutWithCart() {
   );
 }
 
+// Wishlist layout
 function CatalogueLayoutWithWishlist() {
   return (
     <>
@@ -801,6 +951,7 @@ function CatalogueLayoutWithWishlist() {
   );
 }
 
+// Customer authentication session
 function AccountSession() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -859,50 +1010,90 @@ function AccountSession() {
   );
 }
 
-function AccountRoutes({ user, loading, refreshUser, onLogout }) {
+// Customer account routes
+function AccountRoutes({
+  user,
+  loading,
+  refreshUser,
+  onLogout,
+}) {
   return (
     <Routes>
-      <Route path="/login" element={
-        <>
-          <Header />
-          <LoginPage onLogin={refreshUser} />
-          <Footer />
-        </>
-      } />
+      <Route
+        path="/login"
+        element={
+          <>
+            <Header />
+            <LoginPage onLogin={refreshUser} />
+            <Footer />
+          </>
+        }
+      />
 
-      <Route path="/register" element={
-        <>
-          <Header />
-          <RegisterPage onLogin={refreshUser} />
-          <Footer />
-        </>
-      } />
+      <Route
+        path="/register"
+        element={
+          <>
+            <Header />
+            <RegisterPage onLogin={refreshUser} />
+            <Footer />
+          </>
+        }
+      />
 
-      <Route path="/account" element={
-        <ProtectedRoute user={user} loading={loading}>
-          <Header />
-          <AccountPage
-            user={user}
-            onLogout={onLogout}
-            onRefresh={refreshUser}
-          />
-          <Footer />
-        </ProtectedRoute>
-      } />
+      <Route
+        path="/account"
+        element={
+          <ProtectedRoute user={user} loading={loading}>
+            <Header />
 
-      <Route path="/account/orders/:orderId" element={
-        <ProtectedRoute user={user} loading={loading}>
-          <Header />
-          <OrderDetailsPage />
-          <Footer />
-        </ProtectedRoute>
-      } />
+            <AccountPage
+              user={user}
+              onLogout={onLogout}
+              onRefresh={refreshUser}
+            />
+
+            <Footer />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/account/orders/:orderId"
+        element={
+          <ProtectedRoute user={user} loading={loading}>
+            <Header />
+            <OrderDetailsPage />
+            <Footer />
+          </ProtectedRoute>
+        }
+      />
 
       <Route path="*" element={<HomePage />} />
     </Routes>
   );
 }
 
+// Route loading fallback
+function RouteLoading() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        minHeight: "60vh",
+        display: "grid",
+        placeItems: "center",
+        color: "var(--color-text-secondary)",
+        background: "var(--color-bg)",
+      }}
+    >
+      Loading NEXORA...
+    </div>
+  );
+}
+
+// Main application
 export default function App() {
   const shouldReduceMotion = useReducedMotion();
 
@@ -913,23 +1104,58 @@ export default function App() {
       animate={{ opacity: 1 }}
       transition={{ duration: 0.35 }}
     >
-      <Routes>
-        <Route path="/" element={<HomePage />} />
+      <Suspense fallback={<RouteLoading />}>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
 
-        <Route path="/collections" element={<CatalogueLayout />} />
-        <Route path="/category/:slug" element={<CatalogueLayout />} />
-        <Route path="/search" element={<CatalogueLayout />} />
+          <Route
+            path="/collections"
+            element={<CatalogueLayout />}
+          />
 
-        <Route path="/product/:slug" element={<CatalogueLayoutWithProduct />} />
-        <Route path="/cart" element={<CatalogueLayoutWithCart />} />
-        <Route path="/wishlist" element={<CatalogueLayoutWithWishlist />} />
+          <Route
+            path="/category/:slug"
+            element={<CatalogueLayout />}
+          />
 
-        <Route path="/login" element={<AccountSession />} />
-        <Route path="/register" element={<AccountSession />} />
-        <Route path="/account/*" element={<AccountSession />} />
+          <Route
+            path="/search"
+            element={<CatalogueLayout />}
+          />
 
-        <Route path="*" element={<HomePage />} />
-      </Routes>
+          <Route
+            path="/product/:slug"
+            element={<CatalogueLayoutWithProduct />}
+          />
+
+          <Route
+            path="/cart"
+            element={<CatalogueLayoutWithCart />}
+          />
+
+          <Route
+            path="/wishlist"
+            element={<CatalogueLayoutWithWishlist />}
+          />
+
+          <Route
+            path="/login"
+            element={<AccountSession />}
+          />
+
+          <Route
+            path="/register"
+            element={<AccountSession />}
+          />
+
+          <Route
+            path="/account/*"
+            element={<AccountSession />}
+          />
+
+          <Route path="*" element={<HomePage />} />
+        </Routes>
+      </Suspense>
     </motion.div>
   );
 }

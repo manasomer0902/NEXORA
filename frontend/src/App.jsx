@@ -1,5 +1,11 @@
 import { Routes, Route } from "react-router-dom";
-
+import { useCallback } from "react";
+import LoginPage from "./pages/LoginPage";
+import RegisterPage from "./pages/RegisterPage";
+import AccountPage from "./pages/AccountPage";
+import OrderDetailsPage from "./pages/OrderDetailsPage";
+import ProtectedRoute from "./components/common/ProtectedRoute";
+import { getCurrentCustomer, logoutCustomer } from "./services/account";
 
 import { useEffect, useState } from "react";
 import {
@@ -795,7 +801,109 @@ function CatalogueLayoutWithWishlist() {
   );
 }
 
-function App() {
+function AccountSession() {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const data = await getCurrentCustomer();
+      setUser(data?.user || data);
+    } catch {
+      setUser(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    getCurrentCustomer()
+      .then((data) => {
+        if (active) {
+          setUser(data?.user || data);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleLogout() {
+    try {
+      await logoutCustomer();
+    } finally {
+      setUser(null);
+    }
+  }
+
+  return (
+    <AccountRoutes
+      user={user}
+      loading={loading}
+      refreshUser={refreshUser}
+      onLogout={handleLogout}
+    />
+  );
+}
+
+function AccountRoutes({ user, loading, refreshUser, onLogout }) {
+  return (
+    <Routes>
+      <Route path="/login" element={
+        <>
+          <Header />
+          <LoginPage onLogin={refreshUser} />
+          <Footer />
+        </>
+      } />
+
+      <Route path="/register" element={
+        <>
+          <Header />
+          <RegisterPage onLogin={refreshUser} />
+          <Footer />
+        </>
+      } />
+
+      <Route path="/account" element={
+        <ProtectedRoute user={user} loading={loading}>
+          <Header />
+          <AccountPage
+            user={user}
+            onLogout={onLogout}
+            onRefresh={refreshUser}
+          />
+          <Footer />
+        </ProtectedRoute>
+      } />
+
+      <Route path="/account/orders/:orderId" element={
+        <ProtectedRoute user={user} loading={loading}>
+          <Header />
+          <OrderDetailsPage />
+          <Footer />
+        </ProtectedRoute>
+      } />
+
+      <Route path="*" element={<HomePage />} />
+    </Routes>
+  );
+}
+
+export default function App() {
   const shouldReduceMotion = useReducedMotion();
 
   return (
@@ -807,6 +915,7 @@ function App() {
     >
       <Routes>
         <Route path="/" element={<HomePage />} />
+
         <Route path="/collections" element={<CatalogueLayout />} />
         <Route path="/category/:slug" element={<CatalogueLayout />} />
         <Route path="/search" element={<CatalogueLayout />} />
@@ -815,9 +924,12 @@ function App() {
         <Route path="/cart" element={<CatalogueLayoutWithCart />} />
         <Route path="/wishlist" element={<CatalogueLayoutWithWishlist />} />
 
+        <Route path="/login" element={<AccountSession />} />
+        <Route path="/register" element={<AccountSession />} />
+        <Route path="/account/*" element={<AccountSession />} />
+
         <Route path="*" element={<HomePage />} />
       </Routes>
     </motion.div>
   );
 }
-export default App;

@@ -25,6 +25,12 @@ import SocialLinks from "./components/common/SocialLinks";
 import CataloguePage from "./pages/CataloguePage";
 import { getCatalogueCategories } from "./services/catalogue";
 
+import ProductPage from "./pages/ProductPage";
+import CartPage from "./pages/CartPage";
+import WishlistPage from "./pages/WishlistPage";
+
+import { useShopping } from "./hooks/useShopping";
+
 import {
   getStorefrontHome,
   subscribeToNewsletter,
@@ -78,6 +84,7 @@ function Header({ categories = [] }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [activeCategory, setActiveCategory] = useState(null);
+  const { cartCount } = useShopping();
 
   useEffect(() => {
     document.body.classList.toggle("menu-open", mobileOpen);
@@ -140,7 +147,7 @@ function Header({ categories = [] }) {
           </a>
           <a className="icon-button cart-action" href="/cart" aria-label="Shopping bag">
             <ShoppingBag />
-            <span className="cart-count">0</span>
+            <span className="cart-count">{cartCount}</span>
           </a>
         </div>
       </div>
@@ -758,6 +765,36 @@ function CatalogueLayout() {
   );
 }
 
+function CatalogueLayoutWithProduct() {
+  return (
+    <>
+      <Header />
+      <ProductPage />
+      <Footer />
+    </>
+  );
+}
+
+function CatalogueLayoutWithCart() {
+  return (
+    <>
+      <Header />
+      <CartPage />
+      <Footer />
+    </>
+  );
+}
+
+function CatalogueLayoutWithWishlist() {
+  return (
+    <>
+      <Header />
+      <WishlistPage />
+      <Footer />
+    </>
+  );
+}
+
 function App() {
   const shouldReduceMotion = useReducedMotion();
 
@@ -773,6 +810,11 @@ function App() {
         <Route path="/collections" element={<CatalogueLayout />} />
         <Route path="/category/:slug" element={<CatalogueLayout />} />
         <Route path="/search" element={<CatalogueLayout />} />
+
+        <Route path="/product/:slug" element={<CatalogueLayoutWithProduct />} />
+        <Route path="/cart" element={<CatalogueLayoutWithCart />} />
+        <Route path="/wishlist" element={<CatalogueLayoutWithWishlist />} />
+
         <Route path="*" element={<HomePage />} />
       </Routes>
     </motion.div>

@@ -1,4 +1,3 @@
-
 export const siteConfig = {
   brand: {
     name: "NEXORA",
@@ -19,10 +18,10 @@ export const siteConfig = {
       url: "https://www.youtube.com/@manasomer09",
     },
 
-    facebook: {
-      name: "Facebook",
-      username: "manas.omer.956954",
-      url: "https://www.facebook.com/manas.omer.956954/",
+    linkedin: {
+      name: "LinkedIn",
+      username: "manas-omer-6066b5287",
+      url: "https://www.linkedin.com/in/manas-omer-6066b5287/",
     },
   },
 

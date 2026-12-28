@@ -1,5 +1,6 @@
 import { Routes, Route } from "react-router-dom";
-import CataloguePage from "./pages/CataloguePage";
+
+
 import { useEffect, useState } from "react";
 import {
   AnimatePresence,
@@ -21,6 +22,8 @@ import {
 } from "lucide-react";
 
 import SocialLinks from "./components/common/SocialLinks";
+import CataloguePage from "./pages/CataloguePage";
+import { getCatalogueCategories } from "./services/catalogue";
 
 import {
   getStorefrontHome,
@@ -717,6 +720,44 @@ function HomePage() {
   );
 }
 
+function CatalogueLayout() {
+  const [categories, setCategories] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadCategories() {
+      try {
+        const data = await getCatalogueCategories();
+
+        if (!active) return;
+
+        const items = Array.isArray(data)
+          ? data
+          : data?.items || data?.categories || [];
+
+        setCategories(Array.isArray(items) ? items : []);
+      } catch {
+        if (active) setCategories([]);
+      }
+    }
+
+    loadCategories();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <>
+      <Header categories={categories} />
+      <CataloguePage />
+      <Footer />
+    </>
+  );
+}
+
 function App() {
   const shouldReduceMotion = useReducedMotion();
 
@@ -729,9 +770,9 @@ function App() {
     >
       <Routes>
         <Route path="/" element={<HomePage />} />
-        <Route path="/collections" element={<CataloguePage />} />
-        <Route path="/category/:slug" element={<CataloguePage />} />
-        <Route path="/search" element={<CataloguePage />} />
+        <Route path="/collections" element={<CatalogueLayout />} />
+        <Route path="/category/:slug" element={<CatalogueLayout />} />
+        <Route path="/search" element={<CatalogueLayout />} />
         <Route path="*" element={<HomePage />} />
       </Routes>
     </motion.div>

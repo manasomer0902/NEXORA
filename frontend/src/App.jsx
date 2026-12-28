@@ -1,4 +1,5 @@
-
+import { Routes, Route } from "react-router-dom";
+import CataloguePage from "./pages/CataloguePage";
 import { useEffect, useState } from "react";
 import {
   AnimatePresence,
@@ -726,9 +727,14 @@ function App() {
       animate={{ opacity: 1 }}
       transition={{ duration: 0.35 }}
     >
-      <HomePage />
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/collections" element={<CataloguePage />} />
+        <Route path="/category/:slug" element={<CataloguePage />} />
+        <Route path="/search" element={<CataloguePage />} />
+        <Route path="*" element={<HomePage />} />
+      </Routes>
     </motion.div>
   );
 }
-
 export default App;

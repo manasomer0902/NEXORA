@@ -1,6 +1,6 @@
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -26,13 +26,21 @@ const SORT_OPTIONS = [
 ];
 
 function formatPrice(value) {
-  if (value === null || value === undefined) return "Price unavailable";
+  if (value === null || value === undefined || value === "") {
+    return "Price unavailable";
+  }
+
+  const amount = Number(value);
+
+  if (!Number.isFinite(amount)) {
+    return "Price unavailable";
+  }
 
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
     maximumFractionDigits: 0,
-  }).format(Number(value));
+  }).format(amount);
 }
 
 function ProductCard({ product }) {
@@ -41,28 +49,30 @@ function ProductCard({ product }) {
     product.image_url ||
     product.images?.[0]?.image_url;
 
-  const price = product.price;
-  const comparePrice = product.compare_at_price;
+  const price = Number(product.price);
+  const comparePrice = Number(product.compare_at_price);
+
   const available =
     product.is_available !== false &&
     product.stock_quantity !== 0;
 
   return (
     <article className="catalog-product-card">
-      <a
-        href={`/product/${product.slug}`}
-        className="catalog-product-image"
+      <Link
+        to={`/product/${product.slug}`}
+        className="catalogue-product-image"
+        aria-label={`View ${product.name}`}
       >
         {image ? (
           <img src={image} alt={product.name} loading="lazy" />
         ) : (
-          <div className="catalog-image-placeholder">
+          <div className="catalogue-image-placeholder">
             Product image unavailable
           </div>
         )}
 
         {product.badge && (
-          <span className="catalog-product-badge">
+          <span className="catalogue-product-badge">
             {product.badge}
           </span>
         )}
@@ -73,27 +83,30 @@ function ProductCard({ product }) {
           </span>
         )}
 
-        <span className="catalog-image-arrow">
+        <span className="catalogue-image-arrow">
           <ArrowUpRight size={18} />
         </span>
-      </a>
+      </Link>
 
-      <div className="catalog-product-details">
+      <div className="catalogue-product-details">
         {product.category_name && (
-          <span className="catalog-product-category">
+          <span className="catalogue-product-category">
             {product.category_name}
           </span>
         )}
 
-        <a href={`/product/${product.slug}`}>
+        <Link to={`/product/${product.slug}`}>
           <h3>{product.name}</h3>
-        </a>
+        </Link>
 
-        <div className="catalog-product-prices">
-          <strong>{formatPrice(price)}</strong>
-          {comparePrice > price && (
-            <del>{formatPrice(comparePrice)}</del>
-          )}
+        <div className="catalogue-product-prices">
+          <strong>{formatPrice(product.price)}</strong>
+
+          {Number.isFinite(comparePrice) &&
+            Number.isFinite(price) &&
+            comparePrice > price && (
+              <del>{formatPrice(comparePrice)}</del>
+            )}
         </div>
       </div>
     </article>
@@ -102,7 +115,7 @@ function ProductCard({ product }) {
 
 function ProductSkeleton() {
   return (
-    <div className="catalog-skeleton-grid">
+    <div className="catalog-skeleton-grid" aria-label="Loading products">
       {Array.from({ length: 8 }).map((_, index) => (
         <div className="catalog-skeleton-card" key={index}>
           <div className="catalog-skeleton-image" />
@@ -116,9 +129,9 @@ function ProductSkeleton() {
 
 export default function CataloguePage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { slug } = useParams();
 
-  const initialCategory = searchParams.get("category") || "";
-  const initialSearch = searchParams.get("q") || "";
+  const initialCategory = slug || searchParams.get("category") || "";
 
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
@@ -126,7 +139,7 @@ export default function CataloguePage() {
   const [totalPages, setTotalPages] = useState(1);
 
   const [category, setCategory] = useState(initialCategory);
-  const [search, setSearch] = useState(initialSearch);
+  const [search, setSearch] = useState(searchParams.get("q") || "");
   const [brand, setBrand] = useState(searchParams.get("brand") || "");
   const [minPrice, setMinPrice] = useState(
     searchParams.get("min_price") || ""
@@ -144,44 +157,14 @@ export default function CataloguePage() {
     Math.max(1, Number(searchParams.get("page")) || 1)
   );
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [searchInput, setSearchInput] = useState(
+    searchParams.get("q") || ""
+  );
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+  const [loadedRequestKey, setLoadedRequestKey] = useState("");
 
-  const pageTitle = useMemo(() => {
-    if (search.trim()) return `Results for "${search.trim()}"`;
-
-    const selected = categories.find(
-      (item) => item.slug === category
-    );
-
-    return selected?.name || "Explore Collections";
-  }, [search, category, categories]);
-
-  useEffect(() => {
-    let active = true;
-
-    getCatalogueCategories()
-      .then((data) => {
-        if (active) {
-          setCategories(
-            Array.isArray(data) ? data : data.items || data.categories || []
-          );
-        }
-      })
-      .catch(() => {
-        if (active) setCategories([]);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const loadProducts = useCallback(async () => {
-    setLoading(true);
-    setError(false);
-
+  const requestParams = useMemo(() => {
     const params = {
       page,
       page_size: PAGE_SIZE,
@@ -191,40 +174,124 @@ export default function CataloguePage() {
     if (category) params.category_slug = category;
     if (search.trim()) params.q = search.trim();
     if (brand.trim()) params.brand = brand.trim();
-    if (minPrice !== "") params.min_price = Number(minPrice);
-    if (maxPrice !== "") params.max_price = Number(maxPrice);
+
+    if (minPrice !== "") {
+      params.min_price = Number(minPrice);
+    }
+
+    if (maxPrice !== "") {
+      params.max_price = Number(maxPrice);
+    }
+
     if (inStock) params.in_stock = true;
 
-    try {
-      const data = await getCatalogueProducts(params);
+    return params;
+  }, [
+    page,
+    sort,
+    category,
+    search,
+    brand,
+    minPrice,
+    maxPrice,
+    inStock,
+  ]);
 
-      const items = Array.isArray(data)
-        ? data
-        : data.items || data.products || [];
+  const requestKey = JSON.stringify({
+    ...requestParams,
+    retryCount,
+  });
 
-      setProducts(items);
-      setTotal(Number(data.total ?? items.length));
-      setTotalPages(
-        Math.max(
-          1,
-          Number(data.total_pages) ||
-            Math.ceil(Number(data.total ?? items.length) / PAGE_SIZE)
-        )
-      );
-    } catch {
-      setProducts([]);
-      setTotal(0);
-      setTotalPages(1);
-      setError(true);
-    } finally {
-      setLoading(false);
+  const loading = loadedRequestKey !== requestKey;
+
+  const pageTitle = useMemo(() => {
+    if (search.trim()) {
+      return `Results for "${search.trim()}"`;
     }
-  }, [category, search, brand, minPrice, maxPrice, inStock, sort, page]);
 
+    const selectedCategory = categories.find(
+      (item) => item.slug === category
+    );
+
+    return selectedCategory?.name || "Explore Collections";
+  }, [search, category, categories]);
+
+  // Load categories from the backend.
   useEffect(() => {
-    loadProducts();
-  }, [loadProducts]);
+    let active = true;
 
+    async function fetchCategories() {
+      try {
+        const data = await getCatalogueCategories();
+
+        if (!active) return;
+
+        const items = Array.isArray(data)
+          ? data
+          : data?.items || data?.categories || [];
+
+        setCategories(Array.isArray(items) ? items : []);
+      } catch {
+        if (active) {
+          setCategories([]);
+        }
+      }
+    }
+
+    fetchCategories();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Load products whenever the applied filters or page changes.
+  useEffect(() => {
+    let active = true;
+
+    async function fetchProducts() {
+      try {
+        const data = await getCatalogueProducts(requestParams);
+
+        if (!active) return;
+
+        const items = Array.isArray(data)
+          ? data
+          : data?.items || data?.products || [];
+
+        const safeItems = Array.isArray(items) ? items : [];
+        const resultTotal = Number(data?.total ?? safeItems.length);
+
+        setProducts(safeItems);
+        setTotal(resultTotal);
+        setTotalPages(
+          Math.max(
+            1,
+            Number(data?.total_pages) ||
+              Math.ceil(resultTotal / PAGE_SIZE)
+          )
+        );
+      } catch {
+        if (!active) return;
+
+        setProducts([]);
+        setTotal(0);
+        setTotalPages(1);
+      } finally {
+        if (active) {
+          setLoadedRequestKey(requestKey);
+        }
+      }
+    }
+
+    fetchProducts();
+
+    return () => {
+      active = false;
+    };
+  }, [requestKey, requestParams]);
+
+  // Keep the URL synchronized with the selected filters.
   useEffect(() => {
     const params = {};
 
@@ -250,27 +317,53 @@ export default function CataloguePage() {
     setSearchParams,
   ]);
 
+  // Debounce search input to avoid sending a request for every keystroke.
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setSearch(searchInput);
+      setPage(1);
+    }, 350);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [searchInput]);
+
   function applyFilters(event) {
     event.preventDefault();
     setPage(1);
     setFiltersOpen(false);
-    loadProducts();
   }
 
   function clearFilters() {
     setCategory("");
+    setSearch("");
+    setSearchInput("");
     setBrand("");
     setMinPrice("");
     setMaxPrice("");
     setInStock(false);
     setSort("newest");
     setPage(1);
+    setFiltersOpen(false);
   }
 
   function handleSearch(event) {
     event.preventDefault();
+    setSearch(searchInput.trim());
+    setSearchInput(searchInput.trim());
     setPage(1);
   }
+
+  function retryLoading() {
+    setRetryCount((value) => value + 1);
+  }
+
+  const hasError =
+    !loading &&
+    loadedRequestKey === requestKey &&
+    products.length === 0 &&
+    total === 0;
 
   return (
     <main className="catalogue-page">
@@ -280,7 +373,9 @@ export default function CataloguePage() {
             <span className="catalogue-eyebrow">
               THE NEXORA COLLECTION
             </span>
+
             <h1>{pageTitle}</h1>
+
             <p>
               Discover products selected for modern everyday living.
             </p>
@@ -288,16 +383,19 @@ export default function CataloguePage() {
 
           <form className="catalogue-search" onSubmit={handleSearch}>
             <Search size={18} />
+
             <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
               placeholder="Search products..."
               aria-label="Search products"
             />
-            {search && (
+
+            {searchInput && (
               <button
                 type="button"
                 onClick={() => {
+                  setSearchInput("");
                   setSearch("");
                   setPage(1);
                 }}
@@ -306,6 +404,7 @@ export default function CataloguePage() {
                 <X size={16} />
               </button>
             )}
+
             <button type="submit" aria-label="Submit search">
               <ArrowRight size={18} />
             </button>
@@ -321,8 +420,10 @@ export default function CataloguePage() {
 
           <div className="catalogue-toolbar-actions">
             <button
+              type="button"
               className="catalogue-filter-toggle"
               onClick={() => setFiltersOpen((value) => !value)}
+              aria-expanded={filtersOpen}
             >
               <SlidersHorizontal size={16} />
               Filters
@@ -330,6 +431,7 @@ export default function CataloguePage() {
 
             <label className="catalogue-sort">
               <span>Sort by</span>
+
               <select
                 value={sort}
                 onChange={(event) => {
@@ -355,7 +457,9 @@ export default function CataloguePage() {
           >
             <div className="catalogue-sidebar-heading">
               <h2>Filters</h2>
+
               <button
+                type="button"
                 onClick={() => setFiltersOpen(false)}
                 aria-label="Close filters"
               >
@@ -366,11 +470,16 @@ export default function CataloguePage() {
             <form onSubmit={applyFilters}>
               <div className="catalogue-filter-group">
                 <h3>Category</h3>
+
                 <select
                   value={category}
-                  onChange={(event) => setCategory(event.target.value)}
+                  onChange={(event) => {
+                    setCategory(event.target.value);
+                    setPage(1);
+                  }}
                 >
                   <option value="">All categories</option>
+
                   {categories
                     .filter((item) => item.is_active !== false)
                     .map((item) => (
@@ -383,31 +492,43 @@ export default function CataloguePage() {
 
               <div className="catalogue-filter-group">
                 <h3>Price range (₹)</h3>
+
                 <div className="catalogue-price-fields">
                   <input
                     type="number"
                     min="0"
                     placeholder="Minimum"
                     value={minPrice}
-                    onChange={(event) => setMinPrice(event.target.value)}
+                    onChange={(event) => {
+                      setMinPrice(event.target.value);
+                      setPage(1);
+                    }}
                   />
+
                   <input
                     type="number"
                     min="0"
                     placeholder="Maximum"
                     value={maxPrice}
-                    onChange={(event) => setMaxPrice(event.target.value)}
+                    onChange={(event) => {
+                      setMaxPrice(event.target.value);
+                      setPage(1);
+                    }}
                   />
                 </div>
               </div>
 
               <div className="catalogue-filter-group">
                 <h3>Brand</h3>
+
                 <input
                   type="text"
                   placeholder="Enter brand"
                   value={brand}
-                  onChange={(event) => setBrand(event.target.value)}
+                  onChange={(event) => {
+                    setBrand(event.target.value);
+                    setPage(1);
+                  }}
                 />
               </div>
 
@@ -415,8 +536,12 @@ export default function CataloguePage() {
                 <input
                   type="checkbox"
                   checked={inStock}
-                  onChange={(event) => setInStock(event.target.checked)}
+                  onChange={(event) => {
+                    setInStock(event.target.checked);
+                    setPage(1);
+                  }}
                 />
+
                 Show available products only
               </label>
 
@@ -437,26 +562,40 @@ export default function CataloguePage() {
           <div className="catalogue-results">
             {loading ? (
               <ProductSkeleton />
-            ) : error ? (
+            ) : hasError ? (
               <div className="catalogue-state">
                 <h2>Something went wrong</h2>
-                <p>We couldn't load the products right now.</p>
-                <button onClick={loadProducts}>Try again</button>
+
+                <p>
+                  We couldn't load the products right now. Please try again.
+                </p>
+
+                <button type="button" onClick={retryLoading}>
+                  Try again
+                </button>
               </div>
             ) : products.length === 0 ? (
               <div className="catalogue-state">
                 <Filter size={30} />
+
                 <h2>No products found</h2>
+
                 <p>
                   Try changing your search or removing some filters.
                 </p>
-                <button onClick={clearFilters}>Clear filters</button>
+
+                <button type="button" onClick={clearFilters}>
+                  Clear filters
+                </button>
               </div>
             ) : (
               <>
                 <div className="catalogue-product-grid">
                   {products.map((product) => (
-                    <ProductCard key={product.id} product={product} />
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                    />
                   ))}
                 </div>
 
@@ -466,10 +605,14 @@ export default function CataloguePage() {
                     aria-label="Product pages"
                   >
                     <button
+                      type="button"
                       disabled={page <= 1}
-                      onClick={() => setPage((value) => value - 1)}
+                      onClick={() =>
+                        setPage((value) => Math.max(1, value - 1))
+                      }
                     >
-                      <ArrowLeft size={16} /> Previous
+                      <ArrowLeft size={16} />
+                      Previous
                     </button>
 
                     <span>
@@ -477,10 +620,16 @@ export default function CataloguePage() {
                     </span>
 
                     <button
+                      type="button"
                       disabled={page >= totalPages}
-                      onClick={() => setPage((value) => value + 1)}
+                      onClick={() =>
+                        setPage((value) =>
+                          Math.min(totalPages, value + 1)
+                        )
+                      }
                     >
-                      Next <ArrowRight size={16} />
+                      Next
+                      <ArrowRight size={16} />
                     </button>
                   </nav>
                 )}

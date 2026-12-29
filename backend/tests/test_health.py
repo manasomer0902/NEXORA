@@ -26,6 +26,7 @@ def test_health_endpoint():
     assert data["success"] is True
     assert data["data"]["application"] == "NEXORA"
     assert data["data"]["status"] == "healthy"
+    assert data["data"]["database"] == "connected"
 
 
 def test_health_endpoint_returns_request_id():

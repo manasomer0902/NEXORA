@@ -10,27 +10,27 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     DEBUG: bool = True
 
-    # Database
     DATABASE_URL: str
 
-    # JWT authentication
     JWT_SECRET_KEY: str
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     JWT_ALGORITHM: str = "HS256"
 
-    # Authentication cookies
     ACCESS_COOKIE_NAME: str = "nexora_access"
     REFRESH_COOKIE_NAME: str = "nexora_refresh"
     COOKIE_SECURE: bool = False
     COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
 
-    # Password policy
     PASSWORD_MIN_LENGTH: int = 8
     PASSWORD_MAX_LENGTH: int = 128
 
-    # Frontend
     FRONTEND_URL: str = "http://localhost:5173"
+
+    # Razorpay test credentials. Keep these out of source control.
+    RAZORPAY_KEY_ID: str = ""
+    RAZORPAY_KEY_SECRET: str = ""
+    RAZORPAY_ENABLED: bool = False
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -44,10 +44,8 @@ class Settings(BaseSettings):
     def validate_jwt_secret(cls, value: str) -> str:
         if len(value) < 32:
             raise ValueError("JWT_SECRET_KEY must contain at least 32 characters.")
-
         if value == "development-only-change-this-secret":
             raise ValueError("Replace the default JWT secret with a secure secret.")
-
         return value
 
     @field_validator("PASSWORD_MIN_LENGTH")
@@ -58,13 +56,20 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def validate_cookie_settings(self):
+    def validate_settings(self):
         if self.COOKIE_SAMESITE == "none" and not self.COOKIE_SECURE:
             raise ValueError("COOKIE_SECURE must be true when COOKIE_SAMESITE is none.")
 
         if self.PASSWORD_MAX_LENGTH < self.PASSWORD_MIN_LENGTH:
             raise ValueError(
                 "PASSWORD_MAX_LENGTH cannot be smaller than PASSWORD_MIN_LENGTH."
+            )
+
+        if self.RAZORPAY_ENABLED and not (
+            self.RAZORPAY_KEY_ID and self.RAZORPAY_KEY_SECRET
+        ):
+            raise ValueError(
+                "Razorpay credentials are required when RAZORPAY_ENABLED is true."
             )
 
         return self

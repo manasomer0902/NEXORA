@@ -5,6 +5,15 @@ from app.models.category import Category
 from app.models.product import Product, ProductVariant, ProductImage
 from app.models.inventory import Inventory, InventoryMovement
 from app.models.shopping import Cart, CartItem, Wishlist, WishlistItem
+from app.models.checkout import (
+    CustomerAddress,
+    CheckoutSettings,
+    Coupon,
+    CheckoutQuote,
+    Order,
+    OrderItem,
+    Payment,
+)
 
 __all__ = [
     "Base",
@@ -20,4 +29,11 @@ __all__ = [
     "CartItem",
     "Wishlist",
     "WishlistItem",
+    "CustomerAddress",
+    "CheckoutSettings",
+    "Coupon",
+    "CheckoutQuote",
+    "Order",
+    "OrderItem",
+    "Payment",
 ]

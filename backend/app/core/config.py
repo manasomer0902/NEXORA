@@ -16,6 +16,17 @@ class Settings(BaseSettings):
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
+    JWT_ALGORITHM: str = "HS256"
+
+    ACCESS_COOKIE_NAME: str = "nexora_access"
+    REFRESH_COOKIE_NAME: str = "nexora_refresh"
+
+    COOKIE_SECURE: bool = False
+    COOKIE_SAMESITE: str = "lax"
+
+    PASSWORD_MIN_LENGTH: int = 8
+    PASSWORD_MAX_LENGTH: int = 128
+
     FRONTEND_URL: str = "http://localhost:5173"
 
     model_config = SettingsConfigDict(

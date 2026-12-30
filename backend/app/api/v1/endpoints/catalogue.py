@@ -1,9 +1,10 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import HttpUrl
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from app.api.dependencies import require_admin
 from app.core.database import get_db
@@ -33,7 +34,28 @@ from app.services.catalogue import (
 router = APIRouter()
 
 
+# ---------------- PAYLOAD HELPERS ----------------
+
+
+def convert_urls(value):
+    if isinstance(value, HttpUrl):
+        return str(value)
+
+    if isinstance(value, dict):
+        return {key: convert_urls(item) for key, item in value.items()}
+
+    if isinstance(value, list):
+        return [convert_urls(item) for item in value]
+
+    return value
+
+
+def payload_dict(model, **kwargs):
+    return convert_urls(model.model_dump(**kwargs))
+
+
 # ---------------- PUBLIC CATEGORY APIs ----------------
+
 
 @router.get("/categories", tags=["Categories"])
 def get_categories(db: Session = Depends(get_db)):
@@ -48,12 +70,15 @@ def get_category(slug: str, db: Session = Depends(get_db)):
             Category.is_active.is_(True),
         )
     )
+
     if not category:
         raise HTTPException(404, "Category not found.")
+
     return {"category": serialize_category(category)}
 
 
 # ---------------- ADMIN CATEGORY APIs ----------------
+
 
 @router.post(
     "/admin/categories",
@@ -66,17 +91,29 @@ def admin_create_category(
     _: User = Depends(require_admin),
 ):
     try:
-        category = create_category(db, payload.model_dump(mode="json"))
+        category = create_category(
+            db,
+            payload_dict(payload),
+        )
+
         return {"category": serialize_category(category)}
+
     except ValueError as exc:
         db.rollback()
         raise HTTPException(409, str(exc))
+
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Category conflicts with existing data.")
+        raise HTTPException(
+            409,
+            "Category conflicts with existing data.",
+        )
 
 
-@router.patch("/admin/categories/{category_id}", tags=["Admin Categories"])
+@router.patch(
+    "/admin/categories/{category_id}",
+    tags=["Admin Categories"],
+)
 def admin_update_category(
     category_id: uuid.UUID,
     payload: CategoryUpdate,
@@ -84,17 +121,29 @@ def admin_update_category(
     _: User = Depends(require_admin),
 ):
     category = db.get(Category, category_id)
+
     if not category:
         raise HTTPException(404, "Category not found.")
 
-    changes = payload.model_dump(exclude_unset=True, mode="json")
+    changes = payload_dict(
+        payload,
+        exclude_unset=True,
+    )
 
     if "parent_id" in changes and changes["parent_id"]:
-        if str(changes["parent_id"]) == str(category.id):
-            raise HTTPException(400, "A category cannot be its own parent.")
+        if changes["parent_id"] == category.id:
+            raise HTTPException(
+                400,
+                "A category cannot be its own parent.",
+            )
+
         parent = db.get(Category, changes["parent_id"])
+
         if not parent:
-            raise HTTPException(404, "Parent category not found.")
+            raise HTTPException(
+                404,
+                "Parent category not found.",
+            )
 
     for key, value in changes.items():
         setattr(category, key, value)
@@ -102,29 +151,42 @@ def admin_update_category(
     try:
         db.commit()
         db.refresh(category)
+
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Category slug or parent relationship conflicts.")
+        raise HTTPException(
+            409,
+            "Category slug or parent relationship conflicts.",
+        )
 
     return {"category": serialize_category(category)}
 
 
-@router.delete("/admin/categories/{category_id}", tags=["Admin Categories"])
+@router.delete(
+    "/admin/categories/{category_id}",
+    tags=["Admin Categories"],
+)
 def admin_archive_category(
     category_id: uuid.UUID,
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
     category = db.get(Category, category_id)
+
     if not category:
         raise HTTPException(404, "Category not found.")
 
     category.is_active = False
     db.commit()
-    return {"success": True, "message": "Category deactivated."}
+
+    return {
+        "success": True,
+        "message": "Category deactivated.",
+    }
 
 
 # ---------------- PUBLIC PRODUCT APIs ----------------
+
 
 @router.get("/products", tags=["Products"])
 def get_products(
@@ -136,11 +198,17 @@ def get_products(
     min_price: float | None = Query(None, ge=0),
     max_price: float | None = Query(None, ge=0),
     in_stock: bool = False,
-    sort: str = Query("newest", pattern="^(newest|price_asc|price_desc|popular)$"),
+    sort: str = Query(
+        "newest",
+        pattern="^(newest|price_asc|price_desc|popular)$",
+    ),
     db: Session = Depends(get_db),
 ):
     if min_price is not None and max_price is not None and min_price > max_price:
-        raise HTTPException(422, "Minimum price cannot exceed maximum price.")
+        raise HTTPException(
+            422,
+            "Minimum price cannot exceed maximum price.",
+        )
 
     return list_public_products(
         db=db,
@@ -157,14 +225,20 @@ def get_products(
 
 
 @router.get("/products/{slug}", tags=["Products"])
-def get_product(slug: str, db: Session = Depends(get_db)):
+def get_product(
+    slug: str,
+    db: Session = Depends(get_db),
+):
     product = get_public_product(db, slug)
+
     if not product:
         raise HTTPException(404, "Product not found.")
+
     return {"product": serialize_product(product)}
 
 
 # ---------------- ADMIN PRODUCT APIs ----------------
+
 
 @router.post(
     "/admin/products",
@@ -177,30 +251,44 @@ def admin_create_product(
     _: User = Depends(require_admin),
 ):
     try:
-        product = create_product(db, payload.model_dump(mode="json"))
+        product = create_product(
+            db,
+            payload_dict(payload),
+        )
+
         return {"product": serialize_product(product)}
+
     except ValueError as exc:
         db.rollback()
         raise HTTPException(400, str(exc))
+
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Product slug or SKU already exists.")
+        raise HTTPException(
+            409,
+            "Product slug or SKU already exists.",
+        )
 
 
-@router.patch("/admin/products/{product_id}", tags=["Admin Products"])
+@router.patch(
+    "/admin/products/{product_id}",
+    tags=["Admin Products"],
+)
 def admin_update_product(
     product_id: uuid.UUID,
     payload: ProductUpdate,
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
-    product = db.scalar(
-        get_product_query().where(Product.id == product_id)
-    )
+    product = db.scalar(get_product_query().where(Product.id == product_id))
+
     if not product:
         raise HTTPException(404, "Product not found.")
 
-    changes = payload.model_dump(exclude_unset=True, mode="json")
+    changes = payload_dict(
+        payload,
+        exclude_unset=True,
+    )
 
     if "category_id" in changes and not db.get(Category, changes["category_id"]):
         raise HTTPException(404, "Category not found.")
@@ -211,29 +299,42 @@ def admin_update_product(
     try:
         db.commit()
         db.refresh(product)
+
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Product slug conflicts with existing data.")
+        raise HTTPException(
+            409,
+            "Product slug conflicts with existing data.",
+        )
 
     return {"product": serialize_product(product)}
 
 
-@router.delete("/admin/products/{product_id}", tags=["Admin Products"])
+@router.delete(
+    "/admin/products/{product_id}",
+    tags=["Admin Products"],
+)
 def admin_archive_product(
     product_id: uuid.UUID,
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
     product = db.get(Product, product_id)
+
     if not product:
         raise HTTPException(404, "Product not found.")
 
     product.is_active = False
     db.commit()
-    return {"success": True, "message": "Product deactivated."}
+
+    return {
+        "success": True,
+        "message": "Product deactivated.",
+    }
 
 
 # ---------------- ADMIN VARIANT APIs ----------------
+
 
 @router.post(
     "/admin/products/{product_id}/variants",
@@ -247,25 +348,37 @@ def admin_add_variant(
     _: User = Depends(require_admin),
 ):
     product = db.get(Product, product_id)
+
     if not product:
         raise HTTPException(404, "Product not found.")
 
     variant = ProductVariant(
         product_id=product_id,
-        **payload.model_dump(mode="json"),
+        **payload_dict(payload),
     )
+
     db.add(variant)
 
     try:
         db.commit()
         db.refresh(variant)
+
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "This SKU already exists.")
 
-    return {"variant": serialize_product(
-        db.scalar(get_product_query().where(Product.id == product_id))
-    )["variants"][-1]}
+    return {
+        "variant": {
+            "id": str(variant.id),
+            "sku": variant.sku,
+            "name": variant.name,
+            "attributes": variant.attributes,
+            "price": variant.price,
+            "compare_at_price": variant.compare_at_price,
+            "stock_quantity": variant.stock_quantity,
+            "is_active": variant.is_active,
+        }
+    }
 
 
 @router.patch(
@@ -285,10 +398,15 @@ def admin_update_variant(
             ProductVariant.product_id == product_id,
         )
     )
+
     if not variant:
         raise HTTPException(404, "Variant not found.")
 
-    changes = payload.model_dump(exclude_unset=True, mode="json")
+    changes = payload_dict(
+        payload,
+        exclude_unset=True,
+    )
+
     for key, value in changes.items():
         setattr(variant, key, value)
 
@@ -296,14 +414,22 @@ def admin_update_variant(
         variant.compare_at_price is not None
         and variant.compare_at_price < variant.price
     ):
-        raise HTTPException(422, "Compare-at price cannot be lower than price.")
+        db.rollback()
+        raise HTTPException(
+            422,
+            "Compare-at price cannot be lower than price.",
+        )
 
     try:
         db.commit()
         db.refresh(variant)
+
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "SKU conflicts with existing data.")
+        raise HTTPException(
+            409,
+            "SKU conflicts with existing data.",
+        )
 
     return {
         "variant": {
@@ -321,6 +447,7 @@ def admin_update_variant(
 
 # ---------------- ADMIN PRODUCT IMAGE APIs ----------------
 
+
 @router.post(
     "/admin/products/{product_id}/images",
     status_code=status.HTTP_201_CREATED,
@@ -333,6 +460,7 @@ def admin_add_product_image(
     _: User = Depends(require_admin),
 ):
     product = db.get(Product, product_id)
+
     if not product:
         raise HTTPException(404, "Product not found.")
 
@@ -342,11 +470,21 @@ def admin_add_product_image(
 
     image = ProductImage(
         product_id=product_id,
-        **payload.model_dump(mode="json"),
+        **payload_dict(payload),
     )
+
     db.add(image)
-    db.commit()
-    db.refresh(image)
+
+    try:
+        db.commit()
+        db.refresh(image)
+
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            409,
+            "Product image conflicts with existing data.",
+        )
 
     return {
         "image": {
@@ -375,9 +513,17 @@ def admin_delete_product_image(
             ProductImage.product_id == product_id,
         )
     )
+
     if not image:
-        raise HTTPException(404, "Product image not found.")
+        raise HTTPException(
+            404,
+            "Product image not found.",
+        )
 
     db.delete(image)
     db.commit()
-    return {"success": True, "message": "Product image removed."}
+
+    return {
+        "success": True,
+        "message": "Product image removed.",
+    }

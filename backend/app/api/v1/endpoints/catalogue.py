@@ -63,7 +63,10 @@ def get_categories(db: Session = Depends(get_db)):
 
 
 @router.get("/categories/{slug}", tags=["Categories"])
-def get_category(slug: str, db: Session = Depends(get_db)):
+def get_category(
+    slug: str,
+    db: Session = Depends(get_db),
+):
     category = db.scalar(
         select(Category).where(
             Category.slug == slug,

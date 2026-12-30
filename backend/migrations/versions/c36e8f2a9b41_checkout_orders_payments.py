@@ -4,6 +4,8 @@ Revision ID: c36e8f2a9b41
 Revises: b25d9e4a7c31
 """
 
+from datetime import datetime, timezone
+
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
@@ -64,11 +66,7 @@ def upgrade() -> None:
         sa.Column("code", sa.String(50), nullable=False),
         sa.Column("discount_type", sa.String(20), nullable=False),
         sa.Column("discount_value", sa.Numeric(12, 2), nullable=False),
-        sa.Column(
-            "minimum_order_amount",
-            sa.Numeric(12, 2),
-            nullable=False,
-        ),
+        sa.Column("minimum_order_amount", sa.Numeric(12, 2), nullable=False),
         sa.Column("maximum_discount", sa.Numeric(12, 2)),
         sa.Column("usage_limit", sa.Integer()),
         sa.Column("usage_count", sa.Integer(), nullable=False),
@@ -91,11 +89,7 @@ def upgrade() -> None:
         sa.UniqueConstraint("code", name="uq_coupons_code"),
     )
 
-    op.create_index(
-        "ix_coupons_code",
-        "coupons",
-        ["code"],
-    )
+    op.create_index("ix_coupons_code", "coupons", ["code"])
 
     op.create_table(
         "checkout_quotes",
@@ -167,17 +161,10 @@ def upgrade() -> None:
             "total_amount >= 0",
             name="ck_orders_total_nonnegative",
         ),
-        sa.UniqueConstraint(
-            "order_number",
-            name="uq_orders_order_number",
-        ),
+        sa.UniqueConstraint("order_number", name="uq_orders_order_number"),
     )
 
-    op.create_index(
-        "ix_orders_user_id",
-        "orders",
-        ["user_id"],
-    )
+    op.create_index("ix_orders_user_id", "orders", ["user_id"])
     op.create_index(
         "ix_orders_user_created",
         "orders",
@@ -250,11 +237,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     )
 
-    op.create_index(
-        "ix_payments_order_id",
-        "payments",
-        ["order_id"],
-    )
+    op.create_index("ix_payments_order_id", "payments", ["order_id"])
     op.create_index(
         "ix_payments_provider_order_id",
         "payments",
@@ -318,7 +301,7 @@ def upgrade() -> None:
                         "is_active": True,
                     },
                 ],
-                "updated_at": sa.func.now(),
+                "updated_at": datetime.now(timezone.utc),
             }
         ],
     )

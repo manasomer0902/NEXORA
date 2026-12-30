@@ -8,7 +8,6 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-
 revision = "c36e8f2a9b41"
 down_revision = "b25d9e4a7c31"
 branch_labels = None
@@ -19,8 +18,12 @@ def upgrade() -> None:
     op.create_table(
         "customer_addresses",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
-        sa.Column("user_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "user_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("users.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("full_name", sa.String(120), nullable=False),
         sa.Column("phone", sa.String(20), nullable=False),
         sa.Column("address_line1", sa.String(255), nullable=False),
@@ -34,7 +37,12 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
     )
-    op.create_index("ix_customer_addresses_user_id", "customer_addresses", ["user_id"])
+
+    op.create_index(
+        "ix_customer_addresses_user_id",
+        "customer_addresses",
+        ["user_id"],
+    )
 
     op.create_table(
         "checkout_settings",
@@ -56,7 +64,11 @@ def upgrade() -> None:
         sa.Column("code", sa.String(50), nullable=False),
         sa.Column("discount_type", sa.String(20), nullable=False),
         sa.Column("discount_value", sa.Numeric(12, 2), nullable=False),
-        sa.Column("minimum_order_amount", sa.Numeric(12, 2), nullable=False),
+        sa.Column(
+            "minimum_order_amount",
+            sa.Numeric(12, 2),
+            nullable=False,
+        ),
         sa.Column("maximum_discount", sa.Numeric(12, 2)),
         sa.Column("usage_limit", sa.Integer()),
         sa.Column("usage_count", sa.Integer(), nullable=False),
@@ -64,24 +76,45 @@ def upgrade() -> None:
         sa.Column("expires_at", sa.DateTime(timezone=True)),
         sa.Column("is_active", sa.Boolean(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.CheckConstraint("discount_value > 0", name="ck_coupons_discount_positive"),
-        sa.CheckConstraint("minimum_order_amount >= 0", name="ck_coupons_minimum_nonnegative"),
-        sa.CheckConstraint("usage_limit IS NULL OR usage_limit >= 1", name="ck_coupons_usage_limit"),
+        sa.CheckConstraint(
+            "discount_value > 0",
+            name="ck_coupons_discount_positive",
+        ),
+        sa.CheckConstraint(
+            "minimum_order_amount >= 0",
+            name="ck_coupons_minimum_nonnegative",
+        ),
+        sa.CheckConstraint(
+            "usage_limit IS NULL OR usage_limit >= 1",
+            name="ck_coupons_usage_limit",
+        ),
         sa.UniqueConstraint("code", name="uq_coupons_code"),
     )
-    op.create_index("ix_coupons_code", "coupons", ["code"])
+
+    op.create_index(
+        "ix_coupons_code",
+        "coupons",
+        ["code"],
+    )
 
     op.create_table(
         "checkout_quotes",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
-        sa.Column("user_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "user_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("users.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("address_snapshot", sa.JSON(), nullable=False),
         sa.Column("items_snapshot", sa.JSON(), nullable=False),
         sa.Column("shipping_method_id", sa.String(80), nullable=False),
         sa.Column("payment_method", sa.String(30), nullable=False),
-        sa.Column("coupon_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("coupons.id", ondelete="SET NULL")),
+        sa.Column(
+            "coupon_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("coupons.id", ondelete="SET NULL"),
+        ),
         sa.Column("subtotal", sa.Numeric(12, 2), nullable=False),
         sa.Column("shipping_amount", sa.Numeric(12, 2), nullable=False),
         sa.Column("discount_amount", sa.Numeric(12, 2), nullable=False),
@@ -91,16 +124,29 @@ def upgrade() -> None:
         sa.Column("consumed_at", sa.DateTime(timezone=True)),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     )
-    op.create_index("ix_checkout_quotes_user_id", "checkout_quotes", ["user_id"])
+
+    op.create_index(
+        "ix_checkout_quotes_user_id",
+        "checkout_quotes",
+        ["user_id"],
+    )
 
     op.create_table(
         "orders",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
-        sa.Column("user_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("users.id", ondelete="RESTRICT"), nullable=False),
-        sa.Column("quote_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("checkout_quotes.id", ondelete="RESTRICT"),
-                  nullable=False, unique=True),
+        sa.Column(
+            "user_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("users.id", ondelete="RESTRICT"),
+            nullable=False,
+        ),
+        sa.Column(
+            "quote_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("checkout_quotes.id", ondelete="RESTRICT"),
+            nullable=False,
+            unique=True,
+        ),
         sa.Column("order_number", sa.String(40), nullable=False),
         sa.Column("status", sa.String(40), nullable=False),
         sa.Column("payment_status", sa.String(30), nullable=False),
@@ -117,21 +163,48 @@ def upgrade() -> None:
         sa.Column("confirmed_at", sa.DateTime(timezone=True)),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.CheckConstraint("total_amount >= 0", name="ck_orders_total_nonnegative"),
-        sa.UniqueConstraint("order_number", name="uq_orders_order_number"),
+        sa.CheckConstraint(
+            "total_amount >= 0",
+            name="ck_orders_total_nonnegative",
+        ),
+        sa.UniqueConstraint(
+            "order_number",
+            name="uq_orders_order_number",
+        ),
     )
-    op.create_index("ix_orders_user_id", "orders", ["user_id"])
-    op.create_index("ix_orders_user_created", "orders", ["user_id", "created_at"])
+
+    op.create_index(
+        "ix_orders_user_id",
+        "orders",
+        ["user_id"],
+    )
+    op.create_index(
+        "ix_orders_user_created",
+        "orders",
+        ["user_id", "created_at"],
+    )
 
     op.create_table(
         "order_items",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
-        sa.Column("order_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("orders.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("product_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("products.id", ondelete="RESTRICT"), nullable=False),
-        sa.Column("variant_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("product_variants.id", ondelete="RESTRICT"), nullable=False),
+        sa.Column(
+            "order_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("orders.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "product_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("products.id", ondelete="RESTRICT"),
+            nullable=False,
+        ),
+        sa.Column(
+            "variant_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("product_variants.id", ondelete="RESTRICT"),
+            nullable=False,
+        ),
         sa.Column("product_name", sa.String(180), nullable=False),
         sa.Column("product_slug", sa.String(200), nullable=False),
         sa.Column("variant_name", sa.String(120)),
@@ -141,16 +214,31 @@ def upgrade() -> None:
         sa.Column("unit_price", sa.Numeric(12, 2), nullable=False),
         sa.Column("quantity", sa.Integer(), nullable=False),
         sa.Column("line_total", sa.Numeric(12, 2), nullable=False),
-        sa.CheckConstraint("quantity >= 1", name="ck_order_items_quantity"),
-        sa.CheckConstraint("unit_price >= 0", name="ck_order_items_price"),
+        sa.CheckConstraint(
+            "quantity >= 1",
+            name="ck_order_items_quantity",
+        ),
+        sa.CheckConstraint(
+            "unit_price >= 0",
+            name="ck_order_items_price",
+        ),
     )
-    op.create_index("ix_order_items_order_id", "order_items", ["order_id"])
+
+    op.create_index(
+        "ix_order_items_order_id",
+        "order_items",
+        ["order_id"],
+    )
 
     op.create_table(
         "payments",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
-        sa.Column("order_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("orders.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "order_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("orders.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("provider", sa.String(30), nullable=False),
         sa.Column("status", sa.String(30), nullable=False),
         sa.Column("amount", sa.Numeric(12, 2), nullable=False),
@@ -161,12 +249,25 @@ def upgrade() -> None:
         sa.Column("paid_at", sa.DateTime(timezone=True)),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     )
-    op.create_index("ix_payments_order_id", "payments", ["order_id"])
-    op.create_index("ix_payments_provider_order_id", "payments", ["provider_order_id"])
-    op.create_index("ix_payments_provider_payment_id", "payments", ["provider_payment_id"])
+
+    op.create_index(
+        "ix_payments_order_id",
+        "payments",
+        ["order_id"],
+    )
+    op.create_index(
+        "ix_payments_provider_order_id",
+        "payments",
+        ["provider_order_id"],
+    )
+    op.create_index(
+        "ix_payments_provider_payment_id",
+        "payments",
+        ["provider_payment_id"],
+    )
 
     # Initial checkout defaults are database records, not frontend constants.
-        checkout_settings_table = sa.table(
+    checkout_settings_table = sa.table(
         "checkout_settings",
         sa.column("id", sa.Integer),
         sa.column("currency", sa.String),
@@ -224,25 +325,52 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_payments_provider_payment_id", table_name="payments")
-    op.drop_index("ix_payments_provider_order_id", table_name="payments")
-    op.drop_index("ix_payments_order_id", table_name="payments")
+    op.drop_index(
+        "ix_payments_provider_payment_id",
+        table_name="payments",
+    )
+    op.drop_index(
+        "ix_payments_provider_order_id",
+        table_name="payments",
+    )
+    op.drop_index(
+        "ix_payments_order_id",
+        table_name="payments",
+    )
     op.drop_table("payments")
 
-    op.drop_index("ix_order_items_order_id", table_name="order_items")
+    op.drop_index(
+        "ix_order_items_order_id",
+        table_name="order_items",
+    )
     op.drop_table("order_items")
 
-    op.drop_index("ix_orders_user_created", table_name="orders")
-    op.drop_index("ix_orders_user_id", table_name="orders")
+    op.drop_index(
+        "ix_orders_user_created",
+        table_name="orders",
+    )
+    op.drop_index(
+        "ix_orders_user_id",
+        table_name="orders",
+    )
     op.drop_table("orders")
 
-    op.drop_index("ix_checkout_quotes_user_id", table_name="checkout_quotes")
+    op.drop_index(
+        "ix_checkout_quotes_user_id",
+        table_name="checkout_quotes",
+    )
     op.drop_table("checkout_quotes")
 
-    op.drop_index("ix_coupons_code", table_name="coupons")
+    op.drop_index(
+        "ix_coupons_code",
+        table_name="coupons",
+    )
     op.drop_table("coupons")
 
     op.drop_table("checkout_settings")
 
-    op.drop_index("ix_customer_addresses_user_id", table_name="customer_addresses")
+    op.drop_index(
+        "ix_customer_addresses_user_id",
+        table_name="customer_addresses",
+    )
     op.drop_table("customer_addresses")

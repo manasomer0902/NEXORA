@@ -1032,6 +1032,7 @@ function AccountSession() {
   const [loading, setLoading] = useState(true);
 
   const location = useLocation();
+  const path = location.pathname;
 
   // Refresh the current user after login or registration
   const refreshUser = useCallback(async () => {
@@ -1093,7 +1094,6 @@ function AccountSession() {
     }
   }
 
-  const path = location.pathname;
 
   // Registration page
   if (path === "/register") {

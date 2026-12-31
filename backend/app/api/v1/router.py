@@ -7,6 +7,7 @@ from app.api.v1.endpoints import (
     inventory,
     shopping,
     checkout,
+    orders,
 )
 
 api_router = APIRouter()
@@ -17,3 +18,4 @@ api_router.include_router(catalogue.router)
 api_router.include_router(inventory.router)
 api_router.include_router(shopping.router)
 api_router.include_router(checkout.router)
+api_router.include_router(orders.router)

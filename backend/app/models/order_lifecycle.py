@@ -2,6 +2,7 @@
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
+from sqlalchemy import JSON
 
 from sqlalchemy import (
     CheckConstraint,
@@ -131,7 +132,7 @@ class PaymentEvent(Base):
         String(150), nullable=False, unique=True
     )
     event_type: Mapped[str] = mapped_column(String(100), nullable=False)
-    payload: Mapped[dict] = mapped_column(nullable=False)
+    payload: Mapped[dict] = mapped_column(JSON, nullable=False)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False

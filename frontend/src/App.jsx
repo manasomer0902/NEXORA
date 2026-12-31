@@ -7,7 +7,11 @@ import {
   useState,
 } from "react";
 
-import { Routes, Route } from "react-router-dom";
+import {
+  Routes,
+  Route,
+  useLocation,
+} from "react-router-dom";
 
 import {
   AnimatePresence,
@@ -35,6 +39,7 @@ import ProtectedRoute from "./components/common/ProtectedRoute";
 import { useShopping } from "./hooks/useShopping";
 
 import { getCatalogueCategories } from "./services/catalogue";
+
 import {
   getStorefrontHome,
   subscribeToNewsletter,
@@ -49,7 +54,10 @@ import { siteConfig } from "./config/siteConfig";
 
 import "./App.css";
 
-// Lazy-loaded route pages
+// ============================================================
+// LAZY-LOADED PAGES
+// ============================================================
+
 const CataloguePage = lazy(() => import("./pages/CataloguePage"));
 const ProductPage = lazy(() => import("./pages/ProductPage"));
 const CartPage = lazy(() => import("./pages/CartPage"));
@@ -61,14 +69,22 @@ const AccountPage = lazy(() => import("./pages/AccountPage"));
 const OrderDetailsPage = lazy(() => import("./pages/OrderDetailsPage"));
 
 const CheckoutPage = lazy(() => import("./pages/CheckoutPage"));
-const AdminSession = lazy(() => import("./components/admin/AdminSession"));
 
+// Admin dashboard session and protected routes
+const AdminSession = lazy(
+  () => import("./components/admin/AdminSession")
+);
+
+// Shared animation variants
 const fadeUp = {
   hidden: { opacity: 0, y: 24 },
   visible: { opacity: 1, y: 0 },
 };
 
-// Shared brand identity
+// ============================================================
+// SHARED BRAND IDENTITY
+// ============================================================
+
 function BrandMark() {
   return (
     <a
@@ -90,7 +106,10 @@ function BrandMark() {
   );
 }
 
-// Announcement bar
+// ============================================================
+// ANNOUNCEMENT BAR
+// ============================================================
+
 function AnnouncementBar({ announcement }) {
   if (!announcement?.message || announcement?.is_active === false) {
     return null;
@@ -110,7 +129,10 @@ function AnnouncementBar({ announcement }) {
   );
 }
 
-// Main navigation
+// ============================================================
+// MAIN NAVIGATION
+// ============================================================
+
 function Header({ categories = [] }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -314,7 +336,10 @@ function Header({ categories = [] }) {
   );
 }
 
-// Homepage hero
+// ============================================================
+// HOMEPAGE HERO
+// ============================================================
+
 function HeroSection({ banners = [] }) {
   const activeBanners = banners.filter(
     (banner) => banner.is_active !== false
@@ -385,7 +410,10 @@ function HeroSection({ banners = [] }) {
   );
 }
 
-// Reusable section heading
+// ============================================================
+// REUSABLE SECTION HEADING
+// ============================================================
+
 function SectionHeading({
   eyebrow,
   title,
@@ -415,7 +443,10 @@ function SectionHeading({
   );
 }
 
-// Homepage categories
+// ============================================================
+// HOMEPAGE CATEGORIES
+// ============================================================
+
 function CategorySection({ categories = [] }) {
   const visibleCategories = categories.filter(
     (category) =>
@@ -464,6 +495,7 @@ function CategorySection({ categories = [] }) {
 
             <div className="category-card-info">
               <h3>{category.name}</h3>
+
               {category.description && (
                 <p>{category.description}</p>
               )}
@@ -475,7 +507,10 @@ function CategorySection({ categories = [] }) {
   );
 }
 
-// Reusable product card
+// ============================================================
+// REUSABLE PRODUCT CARD
+// ============================================================
+
 function ProductCard({ product }) {
   const image =
     product.primary_image_url ||
@@ -544,7 +579,10 @@ function ProductCard({ product }) {
   );
 }
 
-// Homepage product sections
+// ============================================================
+// HOMEPAGE PRODUCT SECTIONS
+// ============================================================
+
 function ProductSection({ section }) {
   const products = section.products || [];
 
@@ -569,7 +607,10 @@ function ProductSection({ section }) {
   );
 }
 
-// Homepage promotion
+// ============================================================
+// HOMEPAGE PROMOTION
+// ============================================================
+
 function PromotionSection({ promotion }) {
   if (!promotion?.image_url || promotion.is_active === false) {
     return null;
@@ -611,7 +652,10 @@ function PromotionSection({ promotion }) {
   );
 }
 
-// Customer testimonials
+// ============================================================
+// CUSTOMER TESTIMONIALS
+// ============================================================
+
 function TestimonialsSection({ testimonials = [] }) {
   const visible = testimonials.filter(
     (item) => item.is_active !== false
@@ -646,6 +690,7 @@ function TestimonialsSection({ testimonials = [] }) {
 
               <div className="testimonial-author">
                 <strong>{item.customer_name}</strong>
+
                 {item.subtitle && <span>{item.subtitle}</span>}
               </div>
             </article>
@@ -656,7 +701,10 @@ function TestimonialsSection({ testimonials = [] }) {
   );
 }
 
-// Newsletter subscription
+// ============================================================
+// NEWSLETTER SUBSCRIPTION
+// ============================================================
+
 function NewsletterSection() {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState("idle");
@@ -734,7 +782,10 @@ function NewsletterSection() {
   );
 }
 
-// Footer
+// ============================================================
+// FOOTER
+// ============================================================
+
 function Footer() {
   return (
     <footer className="site-footer">
@@ -782,7 +833,10 @@ function Footer() {
   );
 }
 
-// Storefront loading skeleton
+// ============================================================
+// STOREFRONT LOADING SKELETON
+// ============================================================
+
 function StorefrontLoading() {
   return (
     <div
@@ -802,7 +856,10 @@ function StorefrontLoading() {
   );
 }
 
-// Homepage
+// ============================================================
+// HOMEPAGE
+// ============================================================
+
 function HomePage() {
   const [home, setHome] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -882,7 +939,10 @@ function HomePage() {
   );
 }
 
-// Catalogue layout
+// ============================================================
+// CATALOGUE LAYOUT
+// ============================================================
+
 function CatalogueLayout() {
   const [categories, setCategories] = useState([]);
 
@@ -921,7 +981,10 @@ function CatalogueLayout() {
   );
 }
 
-// Product layout
+// ============================================================
+// PRODUCT LAYOUT
+// ============================================================
+
 function CatalogueLayoutWithProduct() {
   return (
     <>
@@ -932,7 +995,10 @@ function CatalogueLayoutWithProduct() {
   );
 }
 
-// Cart layout
+// ============================================================
+// CART LAYOUT
+// ============================================================
+
 function CatalogueLayoutWithCart() {
   return (
     <>
@@ -943,7 +1009,10 @@ function CatalogueLayoutWithCart() {
   );
 }
 
-// Wishlist layout
+// ============================================================
+// WISHLIST LAYOUT
+// ============================================================
+
 function CatalogueLayoutWithWishlist() {
   return (
     <>
@@ -954,22 +1023,34 @@ function CatalogueLayoutWithWishlist() {
   );
 }
 
-// Customer authentication session
+// ============================================================
+// CUSTOMER AUTHENTICATION SESSION
+// ============================================================
+
 function AccountSession() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const location = useLocation();
+
+  // Refresh the current user after login or registration
   const refreshUser = useCallback(async () => {
     try {
       const data = await getCurrentCustomer();
-      setUser(data?.user || data);
+      const currentUser = data?.user || data;
+
+      setUser(currentUser);
+
+      return currentUser;
     } catch {
       setUser(null);
+      return null;
     } finally {
       setLoading(false);
     }
   }, []);
 
+  // Load the current authenticated user when the session mounts
   useEffect(() => {
     let active = true;
 
@@ -995,6 +1076,7 @@ function AccountSession() {
     };
   }, []);
 
+  // Customer logout
   async function handleLogout() {
     try {
       await logoutCustomer();
@@ -1003,92 +1085,77 @@ function AccountSession() {
     }
   }
 
-  return (
-    <AccountRoutes
-      user={user}
-      loading={loading}
-      refreshUser={refreshUser}
-      onLogout={handleLogout}
-    />
-  );
+  const path = location.pathname;
+
+  // Registration page
+  if (path === "/register") {
+    return (
+      <>
+        <Header />
+        <RegisterPage onLogin={refreshUser} />
+        <Footer />
+      </>
+    );
+  }
+
+  // Login page
+  if (path === "/login") {
+    return (
+      <>
+        <Header />
+        <LoginPage onLogin={refreshUser} />
+        <Footer />
+      </>
+    );
+  }
+
+  // Customer account page
+  if (path === "/account") {
+    return (
+      <ProtectedRoute user={user} loading={loading}>
+        <Header />
+
+        <AccountPage
+          user={user}
+          onLogout={handleLogout}
+          onRefresh={refreshUser}
+        />
+
+        <Footer />
+      </ProtectedRoute>
+    );
+  }
+
+  // Customer checkout page
+  if (path === "/account/checkout") {
+    return (
+      <ProtectedRoute user={user} loading={loading}>
+        <Header />
+        <CheckoutPage />
+        <Footer />
+      </ProtectedRoute>
+    );
+  }
+
+  // Customer order details page
+  if (path.startsWith("/account/orders/")) {
+    return (
+      <ProtectedRoute user={user} loading={loading}>
+        <Header />
+        <OrderDetailsPage />
+        <Footer />
+      </ProtectedRoute>
+    );
+  }
+
+  // Unknown customer route
+  return <HomePage />;
 }
 
-// Customer account routes
-function AccountRoutes({
-  user,
-  loading,
-  refreshUser,
-  onLogout,
-}) {
-  return (
-    <Routes>
-      <Route
-        path="/login"
-        element={
-          <>
-            <Header />
-            <LoginPage onLogin={refreshUser} />
-            <Footer />
-          </>
-        }
-      />
+// ============================================================
+// GLOBAL ROUTE LOADING FALLBACK
+// ============================================================
 
-      <Route
-        path="/register"
-        element={
-          <>
-            <Header />
-            <RegisterPage onLogin={refreshUser} />
-            <Footer />
-          </>
-        }
-      />
-
-      <Route
-        path="/account"
-        element={
-          <ProtectedRoute user={user} loading={loading}>
-            <Header />
-
-            <AccountPage
-              user={user}
-              onLogout={onLogout}
-              onRefresh={refreshUser}
-            />
-
-            <Footer />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route
-        path="/account/checkout"
-        element={
-          <ProtectedRoute user={user} loading={loading}>
-            <Header />
-            <CheckoutPage />
-            <Footer />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route
-        path="/account/orders/:orderId"
-        element={
-          <ProtectedRoute user={user} loading={loading}>
-            <Header />
-            <OrderDetailsPage />
-            <Footer />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route path="*" element={<HomePage />} />
-    </Routes>
-  );
-}
-
-// Route loading fallback
 function RouteLoading() {
   return (
     <div
@@ -1107,8 +1174,10 @@ function RouteLoading() {
   );
 }
 
+// ============================================================
+// MAIN APPLICATION ROUTER
+// ============================================================
 
-// Main application
 export default function App() {
   const shouldReduceMotion = useReducedMotion();
 
@@ -1121,8 +1190,13 @@ export default function App() {
     >
       <Suspense fallback={<RouteLoading />}>
         <Routes>
-          <Route path="/" element={<HomePage />} />
+          {/* Homepage */}
+          <Route
+            path="/"
+            element={<HomePage />}
+          />
 
+          {/* Product catalogue */}
           <Route
             path="/collections"
             element={<CatalogueLayout />}
@@ -1138,43 +1212,53 @@ export default function App() {
             element={<CatalogueLayout />}
           />
 
+          {/* Product details */}
           <Route
             path="/product/:slug"
             element={<CatalogueLayoutWithProduct />}
           />
 
+          {/* Shopping cart */}
           <Route
             path="/cart"
             element={<CatalogueLayoutWithCart />}
           />
 
+          {/* Customer wishlist */}
           <Route
             path="/wishlist"
             element={<CatalogueLayoutWithWishlist />}
           />
 
+          {/* Customer login */}
           <Route
             path="/login"
             element={<AccountSession />}
           />
 
+          {/* Customer registration */}
           <Route
             path="/register"
             element={<AccountSession />}
           />
 
+          {/* Customer account and checkout */}
           <Route
             path="/account/*"
             element={<AccountSession />}
           />
 
-          {/* Admin dashboard */}
+          {/* Protected administrator dashboard */}
           <Route
             path="/admin/*"
             element={<AdminSession />}
           />
 
-          <Route path="*" element={<HomePage />} />
+          {/* Unknown routes return to the homepage */}
+          <Route
+            path="*"
+            element={<HomePage />}
+          />
         </Routes>
       </Suspense>
     </motion.div>

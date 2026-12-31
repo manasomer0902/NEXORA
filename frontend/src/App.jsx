@@ -1051,7 +1051,14 @@ function AccountSession() {
   }, []);
 
   // Load the current authenticated user when the session mounts
+
+  // Load the authenticated user only on protected account pages.
+  // Login and registration do not need an existing session.
   useEffect(() => {
+    if (path === "/login" || path === "/register") {
+      return;
+    }
+
     let active = true;
 
     getCurrentCustomer()
@@ -1074,7 +1081,8 @@ function AccountSession() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [path]);
+
 
   // Customer logout
   async function handleLogout() {

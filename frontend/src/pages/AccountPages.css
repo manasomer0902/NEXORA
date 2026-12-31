@@ -1,5 +1,10 @@
 
+/* ============================================================
+   ACCOUNT PAGES — NEXORA
+   ============================================================ */
+
 .account-page {
+  box-sizing: border-box;
   min-height: 65vh;
   padding: 55px 0 85px;
   background: var(--color-bg);
@@ -34,6 +39,10 @@
   color: var(--color-text-secondary);
   font-size: 13px;
 }
+
+/* ============================================================
+   ACCOUNT LAYOUT
+   ============================================================ */
 
 .account-layout {
   display: grid;
@@ -105,6 +114,7 @@
   color: var(--color-text-secondary);
   text-align: left;
   font-size: 11px;
+  cursor: pointer;
 }
 
 .account-navigation button.active,
@@ -118,6 +128,7 @@
 }
 
 .account-panel {
+  min-width: 0;
   margin-bottom: 18px;
   padding: 26px;
 }
@@ -141,6 +152,10 @@
   font-size: 11px;
 }
 
+/* ============================================================
+   ACCOUNT FORMS
+   ============================================================ */
+
 .account-form {
   display: grid;
   gap: 10px;
@@ -154,7 +169,9 @@
 
 .account-form input,
 .account-form select {
+  box-sizing: border-box;
   width: 100%;
+  min-width: 0;
   min-height: 44px;
   padding: 0 13px;
   border: 1px solid var(--color-border);
@@ -189,6 +206,12 @@
   color: #171717;
   font-size: 11px;
   font-weight: 700;
+  cursor: pointer;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.account-submit-button:hover:not(:disabled) {
+  transform: translateY(-1px);
 }
 
 .account-submit-button:disabled {
@@ -220,6 +243,10 @@
   text-align: center;
   font-size: 12px;
 }
+
+/* ============================================================
+   EMPTY STATES
+   ============================================================ */
 
 .account-empty {
   display: flex;
@@ -253,6 +280,10 @@
   color: var(--color-brand);
   font-size: 11px;
 }
+
+/* ============================================================
+   ORDERS AND ADDRESSES
+   ============================================================ */
 
 .account-order-list,
 .account-address-list {
@@ -326,6 +357,7 @@
   background: transparent;
   color: var(--color-text-primary);
   font-size: 10px;
+  cursor: pointer;
 }
 
 .account-secondary-button:hover {
@@ -377,6 +409,7 @@
   border-radius: 4px;
   background: transparent;
   color: var(--color-text-muted);
+  cursor: pointer;
 }
 
 .account-delete-button:hover {
@@ -384,26 +417,39 @@
   border-color: #e58b8b;
 }
 
-/* Authentication */
+/* ============================================================
+   AUTHENTICATION — LOGIN AND REGISTRATION
+   ============================================================ */
 
 .auth-page {
+  box-sizing: border-box;
   display: grid;
+  width: 100%;
   min-height: 75vh;
   place-items: center;
-  padding: 55px 20px;
+  padding: 55px 20px 85px;
+  overflow-x: hidden;
+  background: var(--color-bg);
 }
 
 .auth-card {
+  box-sizing: border-box;
   width: min(460px, 100%);
+  min-width: 0;
+  margin-inline: auto;
   padding: 38px;
 }
 
 .auth-card h1 {
-  font-size: 35px;
+  margin: 12px 0 8px;
+  font-size: clamp(27px, 5vw, 35px);
+  letter-spacing: -.045em;
+  line-height: 1.2;
 }
 
 .auth-intro {
   margin-bottom: 27px;
+  font-size: 13px;
   line-height: 1.7;
 }
 
@@ -432,23 +478,35 @@
   font-weight: 700;
 }
 
+/* Authentication input with icons */
+
 .account-input-wrap {
-  min-height: 45px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 45px;
   padding: 0 12px;
   border: 1px solid var(--color-border);
   border-radius: 4px;
   background: var(--color-bg);
   color: var(--color-text-muted);
+  transition: border-color 180ms ease;
 }
 
 .account-input-wrap:focus-within {
   border-color: var(--color-brand);
 }
 
+.account-input-wrap > svg {
+  flex: 0 0 auto;
+}
+
 .account-input-wrap input {
+  box-sizing: border-box;
+  width: 100%;
   min-width: 0;
   min-height: 42px;
   flex: 1;
@@ -460,12 +518,19 @@
   font-size: 12px;
 }
 
+.account-input-wrap input:focus {
+  border: 0;
+}
+
 .account-input-wrap button {
   display: grid;
+  flex: 0 0 auto;
   place-items: center;
+  padding: 4px;
   border: 0;
   background: transparent;
   color: var(--color-text-muted);
+  cursor: pointer;
 }
 
 .account-back-link {
@@ -477,7 +542,9 @@
   font-size: 11px;
 }
 
-/* Order details */
+/* ============================================================
+   ORDER DETAILS AND TRACKING
+   ============================================================ */
 
 .order-tracking-panel {
   margin-bottom: 18px;
@@ -594,7 +661,9 @@
   font-size: 12px;
 }
 
-/* Responsive */
+/* ============================================================
+   TABLET RESPONSIVENESS
+   ============================================================ */
 
 @media (max-width: 760px) {
   .account-page {
@@ -612,13 +681,13 @@
   .account-panel {
     padding: 19px;
   }
-
-  .auth-card {
-    padding: 27px 21px;
-  }
 }
 
-@media (max-width: 440px) {
+/* ============================================================
+   MOBILE RESPONSIVENESS
+   ============================================================ */
+
+@media (max-width: 480px) {
   .account-container {
     width: calc(100% - 28px);
   }
@@ -633,10 +702,10 @@
   }
 
   .account-order-right {
-    width: 100%;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    width: 100%;
   }
 
   .account-address-heading {
@@ -654,5 +723,38 @@
 
   .order-progress-step {
     font-size: 8px;
+  }
+
+  /* Login and registration card */
+  .auth-page {
+    min-height: 68vh;
+    padding: 32px 18px 55px;
+  }
+
+  .auth-card {
+    width: 100%;
+    padding: 28px 22px;
+  }
+
+  .auth-card h1 {
+    font-size: 29px;
+  }
+
+  .auth-intro {
+    font-size: 12px;
+  }
+}
+
+/* ============================================================
+   REDUCED MOTION ACCESSIBILITY
+   ============================================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  .account-page *,
+  .account-page *::before,
+  .account-page *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

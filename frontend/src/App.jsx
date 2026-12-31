@@ -61,6 +61,7 @@ const AccountPage = lazy(() => import("./pages/AccountPage"));
 const OrderDetailsPage = lazy(() => import("./pages/OrderDetailsPage"));
 
 const CheckoutPage = lazy(() => import("./pages/CheckoutPage"));
+const AdminSession = lazy(() => import("./components/admin/AdminSession"));
 
 const fadeUp = {
   hidden: { opacity: 0, y: 24 },
@@ -1106,6 +1107,7 @@ function RouteLoading() {
   );
 }
 
+
 // Main application
 export default function App() {
   const shouldReduceMotion = useReducedMotion();
@@ -1164,6 +1166,12 @@ export default function App() {
           <Route
             path="/account/*"
             element={<AccountSession />}
+          />
+
+          {/* Admin dashboard */}
+          <Route
+            path="/admin/*"
+            element={<AdminSession />}
           />
 
           <Route path="*" element={<HomePage />} />

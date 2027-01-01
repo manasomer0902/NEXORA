@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from io import BytesIO
 
@@ -12,7 +12,12 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
 from app.core.config import settings
-from app.models.checkout import Order, OrderItem, Payment
+from app.models.checkout import (
+    CheckoutSettings,
+    Order,
+    OrderItem,
+    Payment,
+)
 from app.models.inventory import Inventory, InventoryMovement
 from app.models.product import ProductVariant
 from app.models.order_lifecycle import (
@@ -29,7 +34,7 @@ def utc_now():
 
 
 def money(value):
-    return Decimal(value).quantize(
+    return Decimal(str(value)).quantize(
         Decimal("0.01"),
         rounding=ROUND_HALF_UP,
     )
@@ -93,6 +98,9 @@ def serialize_order(order: Order) -> dict:
         "confirmed_at": (
             order.confirmed_at.isoformat() if order.confirmed_at else None
         ),
+        "delivered_at": (
+            order.delivered_at.isoformat() if order.delivered_at else None
+        ),
         "created_at": order.created_at.isoformat(),
         "updated_at": order.updated_at.isoformat(),
     }
@@ -107,7 +115,10 @@ def get_order(
     query = (
         select(Order)
         .where(Order.id == order_id)
-        .options(selectinload(Order.items), selectinload(Order.payments))
+        .options(
+            selectinload(Order.items),
+            selectinload(Order.payments),
+        )
     )
 
     if user_id is not None:
@@ -157,18 +168,13 @@ def list_admin_orders(
     order_status: str | None = None,
 ):
     query = select(Order)
+    count_query = select(func.count(Order.id))
 
     if order_status:
         query = query.where(Order.status == order_status)
+        count_query = count_query.where(Order.status == order_status)
 
-    total = (
-        db.scalar(
-            select(func.count(Order.id)).where(
-                *([Order.status == order_status] if order_status else [])
-            )
-        )
-        or 0
-    )
+    total = db.scalar(count_query) or 0
 
     orders = db.scalars(
         query.options(selectinload(Order.items))
@@ -287,6 +293,9 @@ def update_order_status(
         cod_payment.paid_at = utc_now()
         order.payment_status = "paid"
 
+    if new_status == "delivered":
+        order.delivered_at = utc_now()
+
     record_status(db, order, new_status, admin_id, note)
     db.commit()
 
@@ -314,7 +323,7 @@ def release_order_reservations(
         before = inventory.quantity_on_hand
 
         if restock_paid_items:
-            # Prepaid successful orders have already consumed their reservation.
+            # A successful prepaid order has already consumed its reservation.
             inventory.quantity_on_hand += item.quantity
 
             variant = db.get(ProductVariant, item.variant_id)
@@ -365,12 +374,22 @@ def create_refund_record(
     existing = db.scalar(
         select(Refund).where(
             Refund.order_id == order.id,
-            Refund.status.in_(["pending", "processing", "succeeded"]),
+            Refund.status.in_(["pending", "processing"]),
         )
     )
 
     if existing:
         raise ValueError("An active refund already exists for this order.")
+
+    completed_total = db.scalar(
+        select(func.coalesce(func.sum(Refund.amount), 0)).where(
+            Refund.order_id == order.id,
+            Refund.status == "succeeded",
+        )
+    ) or Decimal("0.00")
+
+    if money(completed_total) + amount > money(payment.amount):
+        raise ValueError("Total refunds cannot exceed the captured payment amount.")
 
     refund = Refund(
         order_id=order.id,
@@ -394,7 +413,12 @@ def cancel_customer_order(
 ):
     order = get_order(db, order_id, user_id=user_id, lock=True)
 
-    if order.status not in {"pending_payment", "confirmed", "processing", "packed"}:
+    if order.status not in {
+        "pending_payment",
+        "confirmed",
+        "processing",
+        "packed",
+    }:
         raise ValueError("This order can no longer be cancelled.")
 
     payment = db.scalar(
@@ -403,6 +427,8 @@ def cancel_customer_order(
         .order_by(Payment.created_at.desc())
         .with_for_update()
     )
+
+    refund_created = False
 
     if order.payment_method == "razorpay" and payment and payment.status == "paid":
         release_order_reservations(
@@ -418,6 +444,8 @@ def cancel_customer_order(
             money(payment.amount),
             reason or "Customer cancellation",
         )
+        refund_created = True
+
     else:
         release_order_reservations(db, order, user_id)
 
@@ -437,9 +465,7 @@ def cancel_customer_order(
     return {
         "success": True,
         "order": serialize_order(get_order(db, order.id)),
-        "refund_created": bool(
-            payment and order.payment_method == "razorpay" and payment.status == "paid"
-        ),
+        "refund_created": refund_created,
     }
 
 
@@ -458,6 +484,22 @@ def create_return_request(
 
     if order.payment_method == "razorpay" and order.payment_status != "paid":
         raise ValueError("Payment must be confirmed before requesting a return.")
+
+    config = db.get(CheckoutSettings, 1)
+    if not config:
+        raise ValueError("Checkout settings have not been configured.")
+
+    if config.return_window_days <= 0:
+        raise ValueError("Returns are currently disabled.")
+
+    if not order.delivered_at:
+        raise ValueError(
+            "Delivery date is unavailable for this order. " "Please contact support."
+        )
+
+    deadline = order.delivered_at + timedelta(days=config.return_window_days)
+    if utc_now() > deadline:
+        raise ValueError("The return window for this order has expired.")
 
     existing = db.scalar(
         select(ReturnRequest).where(
@@ -579,11 +621,13 @@ def list_customer_returns(db: Session, user_id: uuid.UUID):
         .where(ReturnRequest.user_id == user_id)
         .order_by(ReturnRequest.created_at.desc())
     ).all()
+
     return [serialize_return(db, request) for request in requests]
 
 
 def list_admin_returns(db: Session, status_filter: str | None = None):
     query = select(ReturnRequest).order_by(ReturnRequest.created_at.desc())
+
     if status_filter:
         query = query.where(ReturnRequest.status == status_filter)
 
@@ -601,6 +645,7 @@ def decide_return(
     request = db.scalar(
         select(ReturnRequest).where(ReturnRequest.id == return_id).with_for_update()
     )
+
     if not request or request.status != "requested":
         raise ValueError("Return request not found or already processed.")
 
@@ -615,9 +660,8 @@ def decide_return(
             admin_id,
             admin_note or "Return request approved.",
         )
-    else:
+    elif decision == "rejected":
         request.status = "rejected"
-        request.admin_note = admin_note
         record_status(
             db,
             order,
@@ -625,12 +669,17 @@ def decide_return(
             admin_id,
             admin_note or "Return request rejected.",
         )
+    else:
+        raise ValueError("Unsupported return decision.")
 
     request.admin_note = admin_note
     request.updated_at = utc_now()
     db.commit()
 
-    return serialize_return(db, db.get(ReturnRequest, return_id))
+    return serialize_return(
+        db,
+        db.get(ReturnRequest, return_id),
+    )
 
 
 def receive_return(
@@ -648,9 +697,13 @@ def receive_return(
         raise ValueError("Only approved returns can be marked received.")
 
     order = get_order(db, request.order_id, lock=True)
+
     payment = db.scalar(
         select(Payment)
-        .where(Payment.order_id == order.id, Payment.status == "paid")
+        .where(
+            Payment.order_id == order.id,
+            Payment.status == "paid",
+        )
         .order_by(Payment.created_at.desc())
         .with_for_update()
     )
@@ -676,28 +729,52 @@ def receive_return(
                 .where(Inventory.variant_id == order_item.variant_id)
                 .with_for_update()
             )
-            if inventory:
-                before = inventory.quantity_on_hand
-                inventory.quantity_on_hand += return_item.quantity
 
-                variant = db.get(ProductVariant, order_item.variant_id)
-                if variant:
-                    variant.stock_quantity = inventory.quantity_on_hand
+            if not inventory:
+                raise ValueError(f"Inventory record missing for SKU {order_item.sku}.")
 
-                db.add(
-                    InventoryMovement(
-                        variant_id=order_item.variant_id,
-                        movement_type="return_restock",
-                        quantity=return_item.quantity,
-                        quantity_before=before,
-                        quantity_after=inventory.quantity_on_hand,
-                        reason=f"Customer return received: {order.order_number}",
-                        reference=order.order_number,
-                        performed_by=admin_id,
-                    )
+            before = inventory.quantity_on_hand
+            inventory.quantity_on_hand += return_item.quantity
+
+            variant = db.get(ProductVariant, order_item.variant_id)
+            if variant:
+                variant.stock_quantity = inventory.quantity_on_hand
+
+            db.add(
+                InventoryMovement(
+                    variant_id=order_item.variant_id,
+                    movement_type="return_restock",
+                    quantity=return_item.quantity,
+                    quantity_before=before,
+                    quantity_after=inventory.quantity_on_hand,
+                    reason=(f"Customer return received: {order.order_number}"),
+                    reference=order.order_number,
+                    performed_by=admin_id,
                 )
+            )
 
-    refund_amount = min(money(refund_amount), money(payment.amount))
+    completed_refunds = db.scalar(
+        select(func.coalesce(func.sum(Refund.amount), 0)).where(
+            Refund.order_id == order.id,
+            Refund.status == "succeeded",
+        )
+    ) or Decimal("0.00")
+
+    pending_refunds = db.scalar(
+        select(func.coalesce(func.sum(Refund.amount), 0)).where(
+            Refund.order_id == order.id,
+            Refund.status.in_(["pending", "processing"]),
+        )
+    ) or Decimal("0.00")
+
+    refund_amount = money(refund_amount)
+
+    if money(completed_refunds) + money(pending_refunds) + refund_amount > money(
+        payment.amount
+    ):
+        raise ValueError(
+            "This return would exceed the remaining refundable payment amount."
+        )
 
     request.status = "refund_pending"
     request.admin_note = admin_note
@@ -724,7 +801,10 @@ def receive_return(
     db.commit()
 
     return {
-        "return": serialize_return(db, db.get(ReturnRequest, request.id)),
+        "return": serialize_return(
+            db,
+            db.get(ReturnRequest, request.id),
+        ),
         "refund": {
             "id": str(refund.id),
             "amount": float(refund.amount),
@@ -753,8 +833,12 @@ def list_refunds(db: Session):
     ]
 
 
-def submit_refund_to_razorpay(db: Session, refund_id: uuid.UUID):
+def submit_refund_to_razorpay(
+    db: Session,
+    refund_id: uuid.UUID,
+):
     refund = db.scalar(select(Refund).where(Refund.id == refund_id).with_for_update())
+
     if not refund:
         raise ValueError("Refund not found.")
 
@@ -762,6 +846,7 @@ def submit_refund_to_razorpay(db: Session, refund_id: uuid.UUID):
         raise ValueError("Only pending refunds can be submitted.")
 
     payment = db.get(Payment, refund.payment_id)
+
     if not payment or not payment.provider_payment_id:
         raise ValueError("Captured Razorpay payment reference is missing.")
 
@@ -776,7 +861,10 @@ def submit_refund_to_razorpay(db: Session, refund_id: uuid.UUID):
                 "https://api.razorpay.com/v1/payments/"
                 f"{payment.provider_payment_id}/refund"
             ),
-            auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET),
+            auth=(
+                settings.RAZORPAY_KEY_ID,
+                settings.RAZORPAY_KEY_SECRET,
+            ),
             json={
                 "amount": amount_paise,
                 "notes": {
@@ -788,6 +876,7 @@ def submit_refund_to_razorpay(db: Session, refund_id: uuid.UUID):
         )
         response.raise_for_status()
         result = response.json()
+
     except httpx.HTTPError as exc:
         refund.status = "failed"
         refund.failure_reason = str(exc)[:1000]
@@ -816,30 +905,27 @@ def update_refund_status(
     note: str | None = None,
 ):
     refund = db.scalar(select(Refund).where(Refund.id == refund_id).with_for_update())
+
     if not refund:
         raise ValueError("Refund not found.")
 
-    if refund.status not in {"pending", "processing", "failed"}:
-        raise ValueError("Refund is already in a final state.")
+    # Admins cannot manually declare a refund successful.
+    # Success must be confirmed by a verified payment-provider event.
+    if new_status == "succeeded":
+        raise ValueError("Refund success must be confirmed by the payment provider.")
 
-    if new_status not in {"processing", "succeeded", "failed"}:
+    if new_status not in {"processing", "failed"}:
         raise ValueError("Unsupported refund status.")
 
+    if refund.status not in {"pending", "processing"}:
+        raise ValueError("Refund is already in a final state.")
+
+    if new_status == "processing" and refund.status != "pending":
+        raise ValueError("Only pending refunds can be moved to processing.")
+
     refund.status = new_status
-    if new_status == "succeeded":
-        refund.completed_at = utc_now()
 
-        order = db.get(Order, refund.order_id)
-        order.payment_status = "refunded"
-        if order.status in {"cancelled", "refund_processing"}:
-            order.status = "refunded"
-
-        if refund.return_request_id:
-            request = db.get(ReturnRequest, refund.return_request_id)
-            if request:
-                request.status = "refunded"
-
-    elif new_status == "failed":
+    if new_status == "failed":
         refund.failure_reason = note or "Refund failed."
 
     db.commit()
@@ -852,8 +938,12 @@ def update_refund_status(
     }
 
 
-def get_or_create_invoice(db: Session, order: Order) -> Invoice:
+def get_or_create_invoice(
+    db: Session,
+    order: Order,
+) -> Invoice:
     invoice = db.scalar(select(Invoice).where(Invoice.order_id == order.id))
+
     if invoice:
         return invoice
 
@@ -870,10 +960,13 @@ def get_or_create_invoice(db: Session, order: Order) -> Invoice:
     return invoice
 
 
-def generate_invoice_pdf(order: Order, invoice: Invoice) -> bytes:
+def generate_invoice_pdf(
+    order: Order,
+    invoice: Invoice,
+) -> bytes:
     buffer = BytesIO()
     pdf = canvas.Canvas(buffer, pagesize=A4)
-    width, height = A4
+    _, height = A4
 
     y = height - 22 * mm
 
@@ -887,11 +980,23 @@ def generate_invoice_pdf(order: Order, invoice: Invoice) -> bytes:
     y -= 10 * mm
 
     pdf.setFont("Helvetica", 9)
-    pdf.drawString(20 * mm, y, f"Invoice: {invoice.invoice_number}")
+    pdf.drawString(
+        20 * mm,
+        y,
+        f"Invoice: {invoice.invoice_number}",
+    )
     y -= 5 * mm
-    pdf.drawString(20 * mm, y, f"Order: {order.order_number}")
+    pdf.drawString(
+        20 * mm,
+        y,
+        f"Order: {order.order_number}",
+    )
     y -= 5 * mm
-    pdf.drawString(20 * mm, y, f"Issued: {invoice.issued_at:%d %b %Y}")
+    pdf.drawString(
+        20 * mm,
+        y,
+        f"Issued: {invoice.issued_at:%d %b %Y}",
+    )
     y -= 10 * mm
 
     customer = order.customer_snapshot or {}
@@ -927,6 +1032,7 @@ def generate_invoice_pdf(order: Order, invoice: Invoice) -> bytes:
     y -= 7 * mm
 
     pdf.setFont("Helvetica", 8)
+
     for item in order.items:
         if y < 35 * mm:
             pdf.showPage()
@@ -961,7 +1067,11 @@ def generate_invoice_pdf(order: Order, invoice: Invoice) -> bytes:
             10 if label == "Grand total" else 9,
         )
         pdf.drawRightString(155 * mm, y, label)
-        pdf.drawRightString(190 * mm, y, f"{amount:.2f} {order.currency}")
+        pdf.drawRightString(
+            190 * mm,
+            y,
+            f"{amount:.2f} {order.currency}",
+        )
         y -= 7 * mm
 
     pdf.setFont("Helvetica", 8)
@@ -975,7 +1085,11 @@ def generate_invoice_pdf(order: Order, invoice: Invoice) -> bytes:
     return buffer.getvalue()
 
 
-def build_invoice(db: Session, order_id: uuid.UUID, user_id=None):
+def build_invoice(
+    db: Session,
+    order_id: uuid.UUID,
+    user_id=None,
+):
     order = get_order(db, order_id, user_id=user_id)
     invoice = get_or_create_invoice(db, order)
     return invoice, generate_invoice_pdf(order, invoice)

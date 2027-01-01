@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.config import settings
+from app.models.user import User
 from app.models.checkout import (
     CustomerAddress,
     CheckoutSettings,
@@ -19,15 +20,15 @@ from app.models.checkout import (
     Payment,
 )
 from app.models.inventory import Inventory, InventoryMovement
+from app.models.order_lifecycle import OrderStatusHistory
 from app.models.product import Product, ProductVariant
 from app.models.shopping import Cart, CartItem
-
 
 CENT = Decimal("0.01")
 
 
 def money(value) -> Decimal:
-    return Decimal(value).quantize(CENT, rounding=ROUND_HALF_UP)
+    return Decimal(str(value)).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
 def now_utc():
@@ -62,16 +63,21 @@ def list_addresses(db: Session, user_id: uuid.UUID) -> list[dict]:
     addresses = db.scalars(
         select(CustomerAddress)
         .where(CustomerAddress.user_id == user_id)
-        .order_by(CustomerAddress.is_default.desc(), CustomerAddress.created_at.desc())
+        .order_by(
+            CustomerAddress.is_default.desc(),
+            CustomerAddress.created_at.desc(),
+        )
     ).all()
     return [serialize_address(address) for address in addresses]
 
 
 def create_address(db: Session, user_id: uuid.UUID, payload: dict) -> dict:
+    payload = dict(payload)
+
     if payload.get("is_default"):
-        db.query(CustomerAddress).filter(
-            CustomerAddress.user_id == user_id
-        ).update({"is_default": False})
+        db.query(CustomerAddress).filter(CustomerAddress.user_id == user_id).update(
+            {"is_default": False}
+        )
 
     existing = db.scalar(
         select(CustomerAddress.id).where(CustomerAddress.user_id == user_id)
@@ -129,7 +135,20 @@ def delete_address(
     if not address:
         raise ValueError("Address not found.")
 
+    was_default = address.is_default
     db.delete(address)
+    db.flush()
+
+    if was_default:
+        replacement = db.scalar(
+            select(CustomerAddress)
+            .where(CustomerAddress.user_id == user_id)
+            .order_by(CustomerAddress.created_at.desc())
+            .limit(1)
+        )
+        if replacement:
+            replacement.is_default = True
+
     db.commit()
     return {"success": True}
 
@@ -139,6 +158,11 @@ def get_checkout_config(db: Session) -> dict:
     return {
         "currency": config.currency,
         "minimum_order_amount": float(config.minimum_order_amount),
+        "standard_shipping_fee": float(config.standard_shipping_fee),
+        "free_shipping_threshold": float(config.free_shipping_threshold),
+        "tax_rate_percent": float(config.tax_rate_percent),
+        "quote_expiry_minutes": config.quote_expiry_minutes,
+        "return_window_days": config.return_window_days,
         "shipping_methods": config.shipping_methods,
         "payment_methods": config.payment_methods,
     }
@@ -193,26 +217,26 @@ def calculate_coupon(
 
 
 def get_cart_for_checkout(db: Session, user_id: uuid.UUID):
-    cart = db.scalar(
-        select(Cart)
-        .where(Cart.user_id == user_id)
-    )
+    cart = db.scalar(select(Cart).where(Cart.user_id == user_id))
 
     if not cart:
         raise ValueError("Your cart is empty.")
 
-    items = db.scalars(
-        select(CartItem)
-        .where(CartItem.cart_id == cart.id)
-        .options(
-            joinedload(CartItem.variant)
-            .joinedload(ProductVariant.product)
-            .selectinload(Product.images),
-            joinedload(CartItem.variant)
-            .joinedload(ProductVariant.inventory),
+    items = (
+        db.scalars(
+            select(CartItem)
+            .where(CartItem.cart_id == cart.id)
+            .options(
+                joinedload(CartItem.variant)
+                .joinedload(ProductVariant.product)
+                .selectinload(Product.images),
+                joinedload(CartItem.variant).joinedload(ProductVariant.inventory),
+            )
+            .with_for_update()
         )
-        .with_for_update()
-    ).unique().all()
+        .unique()
+        .all()
+    )
 
     if not items:
         raise ValueError("Your cart is empty.")
@@ -242,7 +266,8 @@ def calculate_quote(
 
     shipping_method = next(
         (
-            method for method in config.shipping_methods
+            method
+            for method in config.shipping_methods
             if str(method.get("id")) == str(shipping_method_id)
             and method.get("is_active", True)
         ),
@@ -276,9 +301,7 @@ def calculate_quote(
 
         available = inventory.quantity_on_hand - inventory.reserved_quantity
         if item.quantity > available:
-            raise ValueError(
-                f"Only {available} units of {product.name} are available."
-            )
+            raise ValueError(f"Only {available} units of {product.name} are available.")
 
         price = money(variant.price)
         line_total = money(price * item.quantity)
@@ -293,31 +316,38 @@ def calculate_quote(
             None,
         )
 
-        snapshots.append({
-            "product_id": str(product.id),
-            "variant_id": str(variant.id),
-            "product_name": product.name,
-            "product_slug": product.slug,
-            "variant_name": variant.name,
-            "sku": variant.sku,
-            "attributes": variant.attributes or {},
-            "image_url": primary_image.image_url if primary_image else None,
-            "unit_price": str(price),
-            "quantity": item.quantity,
-            "line_total": str(line_total),
-        })
+        snapshots.append(
+            {
+                "product_id": str(product.id),
+                "variant_id": str(variant.id),
+                "product_name": product.name,
+                "product_slug": product.slug,
+                "variant_name": variant.name,
+                "sku": variant.sku,
+                "attributes": variant.attributes or {},
+                "image_url": primary_image.image_url if primary_image else None,
+                "unit_price": str(price),
+                "quantity": item.quantity,
+                "line_total": str(line_total),
+            }
+        )
 
     subtotal = money(subtotal)
 
     if subtotal < config.minimum_order_amount:
-        raise ValueError(
-            f"Minimum order amount is ₹{config.minimum_order_amount}."
-        )
+        raise ValueError(f"Minimum order amount is ₹{config.minimum_order_amount}.")
 
     coupon, discount = calculate_coupon(db, coupon_code, subtotal)
 
     shipping_amount = money(
-        Decimal(str(shipping_method.get("price", config.standard_shipping_fee)))
+        Decimal(
+            str(
+                shipping_method.get(
+                    "price",
+                    config.standard_shipping_fee,
+                )
+            )
+        )
     )
 
     if subtotal >= config.free_shipping_threshold:
@@ -326,16 +356,12 @@ def calculate_quote(
     shipping_amount = money(shipping_amount)
 
     taxable_amount = max(Decimal("0.00"), subtotal - discount)
-    tax_amount = money(
-        taxable_amount * config.tax_rate_percent / Decimal("100")
-    )
+    tax_amount = money(taxable_amount * config.tax_rate_percent / Decimal("100"))
     total = money(taxable_amount + shipping_amount + tax_amount)
-
-    address_snapshot = serialize_address(address)
 
     quote = CheckoutQuote(
         user_id=user_id,
-        address_snapshot=address_snapshot,
+        address_snapshot=serialize_address(address),
         items_snapshot=snapshots,
         shipping_method_id=str(shipping_method_id),
         payment_method=payment_method,
@@ -345,9 +371,7 @@ def calculate_quote(
         discount_amount=discount,
         tax_amount=tax_amount,
         total_amount=total,
-        expires_at=now_utc() + timedelta(
-            minutes=config.quote_expiry_minutes
-        ),
+        expires_at=now_utc() + timedelta(minutes=config.quote_expiry_minutes),
     )
 
     db.add(quote)
@@ -417,28 +441,28 @@ def place_order(
 
     config = get_settings(db)
 
-    cart = db.scalar(
-        select(Cart).where(Cart.user_id == user_id)
-    )
+    cart = db.scalar(select(Cart).where(Cart.user_id == user_id))
     if not cart:
         raise ValueError("Your cart is empty.")
 
-    cart_items = db.scalars(
-        select(CartItem)
-        .where(CartItem.cart_id == cart.id)
-        .options(
-            joinedload(CartItem.variant)
-            .joinedload(ProductVariant.product)
-            .selectinload(Product.images),
+    cart_items = (
+        db.scalars(
+            select(CartItem)
+            .where(CartItem.cart_id == cart.id)
+            .options(
+                joinedload(CartItem.variant)
+                .joinedload(ProductVariant.product)
+                .selectinload(Product.images),
+            )
+            .with_for_update()
         )
-        .with_for_update()
-    ).unique().all()
+        .unique()
+        .all()
+    )
 
     if not cart_items:
         raise ValueError("Your cart is empty.")
 
-    # Recalculate the cart against live prices and stock.
-    live_subtotal = Decimal("0.00")
     live_snapshots = []
     locked_inventory = []
 
@@ -465,13 +489,10 @@ def place_order(
 
         available = inventory.quantity_on_hand - inventory.reserved_quantity
         if item.quantity > available:
-            raise ValueError(
-                f"Only {available} units of {product.name} are available."
-            )
+            raise ValueError(f"Only {available} units of {product.name} are available.")
 
         price = money(variant.price)
         line_total = money(price * item.quantity)
-        live_subtotal += line_total
 
         images = sorted(
             product.images,
@@ -482,47 +503,61 @@ def place_order(
             None,
         )
 
-        live_snapshots.append({
-            "product_id": str(product.id),
-            "variant_id": str(variant.id),
-            "product_name": product.name,
-            "product_slug": product.slug,
-            "variant_name": variant.name,
-            "sku": variant.sku,
-            "attributes": variant.attributes or {},
-            "image_url": primary_image.image_url if primary_image else None,
-            "unit_price": str(price),
-            "quantity": item.quantity,
-            "line_total": str(line_total),
-        })
+        live_snapshots.append(
+            {
+                "product_id": str(product.id),
+                "variant_id": str(variant.id),
+                "product_name": product.name,
+                "product_slug": product.slug,
+                "variant_name": variant.name,
+                "sku": variant.sku,
+                "attributes": variant.attributes or {},
+                "image_url": primary_image.image_url if primary_image else None,
+                "unit_price": str(price),
+                "quantity": item.quantity,
+                "line_total": str(line_total),
+            }
+        )
         locked_inventory.append((inventory, item.quantity, variant))
 
-    live_subtotal = money(live_subtotal)
-
-    # A quote is valid only for the exact cart and current pricing.
     if live_snapshots != quote.items_snapshot:
         raise ValueError("Your cart or product prices changed. Please recalculate.")
 
+    address_id = quote.address_snapshot.get("id")
     address = db.scalar(
         select(CustomerAddress).where(
             CustomerAddress.user_id == user_id,
-            CustomerAddress.id == uuid.UUID(str(quote.address_snapshot["id"])),
+            CustomerAddress.id == uuid.UUID(str(address_id)),
         )
     )
     if not address:
         raise ValueError("Your saved delivery address is no longer available.")
 
     customer = db.execute(
-        select(
-            __import__("app.models.user", fromlist=["User"]).User.full_name,
-            __import__("app.models.user", fromlist=["User"]).User.email,
-        ).where(
-            __import__("app.models.user", fromlist=["User"]).User.id == user_id
-        )
+        select(User.full_name, User.email).where(User.id == user_id)
     ).one()
 
-    order_number = f"NXR-{now_utc():%Y%m%d}-{uuid.uuid4().hex[:8].upper()}"
+    coupon = None
+    if quote.coupon_id:
+        coupon = db.scalar(
+            select(Coupon).where(Coupon.id == quote.coupon_id).with_for_update()
+        )
 
+        if not coupon or not coupon.is_active:
+            raise ValueError("The coupon is no longer available.")
+
+        current_time = now_utc()
+
+        if coupon.starts_at and coupon.starts_at > current_time:
+            raise ValueError("The coupon is not active yet.")
+
+        if coupon.expires_at and coupon.expires_at <= current_time:
+            raise ValueError("The coupon has expired.")
+
+        if coupon.usage_limit and coupon.usage_count >= coupon.usage_limit:
+            raise ValueError("The coupon has reached its usage limit.")
+
+    order_number = f"NXR-{now_utc():%Y%m%d}-{uuid.uuid4().hex[:8].upper()}"
     is_cod = quote.payment_method == "cod"
 
     order = Order(
@@ -543,41 +578,55 @@ def place_order(
         discount_amount=quote.discount_amount,
         tax_amount=quote.tax_amount,
         total_amount=quote.total_amount,
-        coupon_code=None,
+        coupon_code=coupon.code if coupon else None,
         confirmed_at=now_utc() if is_cod else None,
     )
     db.add(order)
     db.flush()
 
-    for snapshot in live_snapshots:
-        db.add(OrderItem(
+    db.add(
+        OrderStatusHistory(
             order_id=order.id,
-            product_id=uuid.UUID(snapshot["product_id"]),
-            variant_id=uuid.UUID(snapshot["variant_id"]),
-            product_name=snapshot["product_name"],
-            product_slug=snapshot["product_slug"],
-            variant_name=snapshot["variant_name"],
-            sku=snapshot["sku"],
-            attributes_snapshot=snapshot["attributes"],
-            image_url=snapshot["image_url"],
-            unit_price=Decimal(snapshot["unit_price"]),
-            quantity=snapshot["quantity"],
-            line_total=Decimal(snapshot["line_total"]),
-        ))
+            old_status=None,
+            new_status=order.status,
+            changed_by=None,
+            note="Order placed.",
+        )
+    )
+
+    for snapshot in live_snapshots:
+        db.add(
+            OrderItem(
+                order_id=order.id,
+                product_id=uuid.UUID(snapshot["product_id"]),
+                variant_id=uuid.UUID(snapshot["variant_id"]),
+                product_name=snapshot["product_name"],
+                product_slug=snapshot["product_slug"],
+                variant_name=snapshot["variant_name"],
+                sku=snapshot["sku"],
+                attributes_snapshot=snapshot["attributes"],
+                image_url=snapshot["image_url"],
+                unit_price=Decimal(snapshot["unit_price"]),
+                quantity=snapshot["quantity"],
+                line_total=Decimal(snapshot["line_total"]),
+            )
+        )
 
     for inventory, quantity, variant in locked_inventory:
         inventory.reserved_quantity += quantity
 
-        db.add(InventoryMovement(
-            variant_id=variant.id,
-            movement_type="reservation",
-            quantity=quantity,
-            quantity_before=inventory.quantity_on_hand,
-            quantity_after=inventory.quantity_on_hand,
-            reason=f"Reserved for order {order_number}",
-            reference=order_number,
-            performed_by=None,
-        ))
+        db.add(
+            InventoryMovement(
+                variant_id=variant.id,
+                movement_type="reservation",
+                quantity=quantity,
+                quantity_before=inventory.quantity_on_hand,
+                quantity_after=inventory.quantity_on_hand,
+                reason=f"Reserved for order {order_number}",
+                reference=order_number,
+                performed_by=None,
+            )
+        )
 
     payment = Payment(
         order_id=order.id,
@@ -588,14 +637,7 @@ def place_order(
     )
     db.add(payment)
 
-    if quote.coupon_id:
-        coupon = db.scalar(
-            select(Coupon)
-            .where(Coupon.id == quote.coupon_id)
-            .with_for_update()
-        )
-        if not coupon or not coupon.is_active:
-            raise ValueError("The coupon is no longer available.")
+    if coupon:
         coupon.usage_count += 1
 
     quote.consumed_at = now_utc()
@@ -608,9 +650,9 @@ def place_order(
         gateway_order = create_razorpay_order(order)
         payment.provider_order_id = gateway_order["id"]
 
-    db.query(CartItem).filter(
-        CartItem.cart_id == cart.id
-    ).delete(synchronize_session=False)
+    db.query(CartItem).filter(CartItem.cart_id == cart.id).delete(
+        synchronize_session=False
+    )
 
     db.commit()
     db.refresh(order)
@@ -649,16 +691,17 @@ def verify_razorpay_payment(
 ) -> dict:
     order = db.scalar(
         select(Order)
-        .where(Order.id == order_id, Order.user_id == user_id)
+        .where(
+            Order.id == order_id,
+            Order.user_id == user_id,
+        )
         .with_for_update()
     )
     if not order:
         raise ValueError("Order not found.")
 
     payment = db.scalar(
-        select(Payment)
-        .where(Payment.order_id == order.id)
-        .with_for_update()
+        select(Payment).where(Payment.order_id == order.id).with_for_update()
     )
     if not payment or payment.provider != "razorpay":
         raise ValueError("Razorpay payment record not found.")
@@ -670,6 +713,9 @@ def verify_razorpay_payment(
             "order_id": str(order.id),
             "status": order.status,
         }
+
+    if payment.status != "pending":
+        raise ValueError("This payment is no longer pending.")
 
     if payment.provider_order_id != razorpay_order_id:
         raise ValueError("Payment order reference does not match.")
@@ -693,8 +739,12 @@ def verify_razorpay_payment(
             .where(Inventory.variant_id == item.variant_id)
             .with_for_update()
         )
+
         if not inventory or inventory.reserved_quantity < item.quantity:
             raise ValueError("Reserved inventory could not be verified.")
+
+        if inventory.quantity_on_hand < item.quantity:
+            raise ValueError("Available inventory could not be verified.")
 
         before = inventory.quantity_on_hand
         inventory.reserved_quantity -= item.quantity
@@ -704,22 +754,36 @@ def verify_razorpay_payment(
         if variant:
             variant.stock_quantity = inventory.quantity_on_hand
 
-        db.add(InventoryMovement(
-            variant_id=item.variant_id,
-            movement_type="sale",
-            quantity=item.quantity,
-            quantity_before=before,
-            quantity_after=inventory.quantity_on_hand,
-            reason=f"Payment captured for order {order.order_number}",
-            reference=order.order_number,
-        ))
+        db.add(
+            InventoryMovement(
+                variant_id=item.variant_id,
+                movement_type="sale",
+                quantity=item.quantity,
+                quantity_before=before,
+                quantity_after=inventory.quantity_on_hand,
+                reason=f"Payment captured for order {order.order_number}",
+                reference=order.order_number,
+            )
+        )
 
     payment.status = "paid"
     payment.provider_payment_id = razorpay_payment_id
     payment.paid_at = now_utc()
+
     order.payment_status = "paid"
+    old_status = order.status
     order.status = "confirmed"
     order.confirmed_at = now_utc()
+
+    db.add(
+        OrderStatusHistory(
+            order_id=order.id,
+            old_status=old_status,
+            new_status="confirmed",
+            changed_by=None,
+            note="Razorpay payment verified.",
+        )
+    )
 
     db.commit()
 
@@ -737,7 +801,21 @@ def update_checkout_settings(
 ) -> dict:
     config = get_settings(db)
 
+    allowed_fields = {
+        "minimum_order_amount",
+        "standard_shipping_fee",
+        "free_shipping_threshold",
+        "tax_rate_percent",
+        "quote_expiry_minutes",
+        "shipping_methods",
+        "payment_methods",
+        "return_window_days",
+    }
+
     for key, value in payload.items():
+        if key not in allowed_fields:
+            raise ValueError(f"Unsupported checkout setting: {key}")
+
         if value is not None:
             setattr(config, key, value)
 

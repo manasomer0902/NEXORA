@@ -49,13 +49,19 @@ def serialize_category(category: Category):
 def serialize_product(product: Product):
     active_variants = [v for v in product.variants if v.is_active]
     prices = [v.price for v in active_variants]
-    compare_prices = [v.compare_at_price for v in active_variants if v.compare_at_price]
+    compare_prices = [
+        v.compare_at_price for v in active_variants if v.compare_at_price is not None
+    ]
     stock = sum(v.stock_quantity for v in active_variants)
 
     images = sorted(
-        product.images, key=lambda image: (not image.is_primary, image.sort_order)
+        product.images,
+        key=lambda image: (not image.is_primary, image.sort_order),
     )
-    primary_image = next((image for image in images if image.is_primary), None)
+    primary_image = next(
+        (image for image in images if image.is_primary),
+        None,
+    )
 
     return {
         "id": str(product.id),
@@ -94,7 +100,7 @@ def serialize_product(product: Product):
                 "stock_quantity": variant.stock_quantity,
                 "is_active": variant.is_active,
             }
-            for variant in product.variants
+            for variant in active_variants
         ],
         "created_at": product.created_at,
         "updated_at": product.updated_at,
@@ -160,7 +166,7 @@ def list_public_products(
         )
 
     if category_slug:
-        query = query.join(Product.category).where(Category.slug == category_slug)
+        query = query.where(Category.slug == category_slug)
 
     if brand:
         query = query.where(Product.brand.ilike(brand.strip()))
@@ -184,7 +190,10 @@ def list_public_products(
     elif sort == "price_desc":
         query = query.order_by(price_query.desc().nulls_last())
     elif sort == "popular":
-        query = query.order_by(Product.is_featured.desc(), Product.created_at.desc())
+        query = query.order_by(
+            Product.is_featured.desc(),
+            Product.created_at.desc(),
+        )
     else:
         query = query.order_by(Product.created_at.desc())
 
@@ -208,8 +217,8 @@ def create_category(db: Session, payload: dict):
     parent_id = payload.get("parent_id")
     if parent_id:
         parent = db.get(Category, parent_id)
-        if not parent:
-            raise ValueError("Parent category not found.")
+        if not parent or not parent.is_active:
+            raise ValueError("An active parent category is required.")
 
     category = Category(**payload)
     db.add(category)
@@ -219,35 +228,41 @@ def create_category(db: Session, payload: dict):
 
 
 def create_product(db: Session, payload: dict):
-    if not db.get(Category, payload["category_id"]):
-        raise ValueError("Selected category does not exist.")
+    category = db.get(Category, payload["category_id"])
+    if not category or not category.is_active:
+        raise ValueError("An active category is required.")
 
     if db.scalar(select(Product.id).where(Product.slug == payload["slug"])):
         raise ValueError("A product with this slug already exists.")
 
     variant_data = payload.pop("variants")
+    if not variant_data:
+        raise ValueError("A product must have at least one variant.")
+
     if payload.get("is_active") and not any(
         variant.get("is_active", True) for variant in variant_data
     ):
         raise ValueError("An active product must have at least one active variant.")
-    
+
     image_data = payload.pop("images", [])
 
+    skus = [variant["sku"] for variant in variant_data]
+    if len(skus) != len(set(skus)):
+        raise ValueError("Variant SKUs must be unique.")
+
     existing_skus = db.scalars(
-        select(ProductVariant.sku).where(
-            ProductVariant.sku.in_([v["sku"] for v in variant_data])
-        )
+        select(ProductVariant.sku).where(ProductVariant.sku.in_(skus))
     ).all()
 
     if existing_skus:
         raise ValueError(f"SKU already exists: {existing_skus[0]}")
 
+    if sum(1 for image in image_data if image.get("is_primary")) > 1:
+        raise ValueError("Only one product image can be primary.")
+
     product = Product(**payload)
     product.variants = [ProductVariant(**variant) for variant in variant_data]
     product.images = [ProductImage(**image) for image in image_data]
-
-    if image_data and sum(1 for image in image_data if image.get("is_primary")) > 1:
-        raise ValueError("Only one product image can be primary.")
 
     db.add(product)
     db.commit()

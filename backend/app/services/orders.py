@@ -1,4 +1,3 @@
-
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -131,9 +130,7 @@ def list_customer_orders(
     page: int = 1,
     page_size: int = 10,
 ):
-    total = db.scalar(
-        select(func.count(Order.id)).where(Order.user_id == user_id)
-    ) or 0
+    total = db.scalar(select(func.count(Order.id)).where(Order.user_id == user_id)) or 0
 
     orders = db.scalars(
         select(Order)
@@ -164,11 +161,14 @@ def list_admin_orders(
     if order_status:
         query = query.where(Order.status == order_status)
 
-    total = db.scalar(
-        select(func.count(Order.id)).where(
-            *([Order.status == order_status] if order_status else [])
+    total = (
+        db.scalar(
+            select(func.count(Order.id)).where(
+                *([Order.status == order_status] if order_status else [])
+            )
         )
-    ) or 0
+        or 0
+    )
 
     orders = db.scalars(
         query.options(selectinload(Order.items))
@@ -217,31 +217,75 @@ def update_order_status(
     order = get_order(db, order_id, lock=True)
 
     allowed = {
-        "confirmed": {"processing", "cancelled"},
-        "processing": {"packed", "cancelled"},
-        "packed": {"shipped", "cancelled"},
+        "confirmed": {"processing"},
+        "processing": {"packed"},
+        "packed": {"shipped"},
         "shipped": {"out_for_delivery"},
         "out_for_delivery": {"delivered"},
     }
 
     if new_status not in allowed.get(order.status, set()):
-        raise ValueError(
-            f"Order cannot move from {order.status} to {new_status}."
-        )
+        raise ValueError(f"Order cannot move from {order.status} to {new_status}.")
+
+    cod_payment = None
 
     if new_status == "delivered" and order.payment_method == "cod":
-        order.payment_status = "paid"
+        cod_payment = db.scalar(
+            select(Payment)
+            .where(Payment.order_id == order.id)
+            .order_by(Payment.created_at.desc())
+            .with_for_update()
+        )
 
-    cod_payment = db.scalar(
-        select(Payment)
-        .where(Payment.order_id == order.id)
-        .order_by(Payment.created_at.desc())
-        .with_for_update()
-    )
+        if not cod_payment or cod_payment.status != "pending":
+            raise ValueError("Pending COD payment record was not found.")
 
-    if cod_payment and cod_payment.status == "pending":
+        items = db.scalars(
+            select(OrderItem).where(OrderItem.order_id == order.id)
+        ).all()
+
+        for item in items:
+            inventory = db.scalar(
+                select(Inventory)
+                .where(Inventory.variant_id == item.variant_id)
+                .with_for_update()
+            )
+
+            if not inventory:
+                raise ValueError(f"Inventory record missing for SKU {item.sku}.")
+
+            if (
+                inventory.reserved_quantity < item.quantity
+                or inventory.quantity_on_hand < item.quantity
+            ):
+                raise ValueError(
+                    f"Inventory reservation is inconsistent for SKU {item.sku}."
+                )
+
+            before = inventory.quantity_on_hand
+            inventory.reserved_quantity -= item.quantity
+            inventory.quantity_on_hand -= item.quantity
+
+            variant = db.get(ProductVariant, item.variant_id)
+            if variant:
+                variant.stock_quantity = inventory.quantity_on_hand
+
+            db.add(
+                InventoryMovement(
+                    variant_id=item.variant_id,
+                    movement_type="sale",
+                    quantity=item.quantity,
+                    quantity_before=before,
+                    quantity_after=inventory.quantity_on_hand,
+                    reason=f"COD delivered: {order.order_number}",
+                    reference=order.order_number,
+                    performed_by=admin_id,
+                )
+            )
+
         cod_payment.status = "paid"
         cod_payment.paid_at = utc_now()
+        order.payment_status = "paid"
 
     record_status(db, order, new_status, admin_id, note)
     db.commit()
@@ -255,9 +299,7 @@ def release_order_reservations(
     actor_id: uuid.UUID | None,
     restock_paid_items: bool = False,
 ):
-    items = db.scalars(
-        select(OrderItem).where(OrderItem.order_id == order.id)
-    ).all()
+    items = db.scalars(select(OrderItem).where(OrderItem.order_id == order.id)).all()
 
     for item in items:
         inventory = db.scalar(
@@ -267,23 +309,26 @@ def release_order_reservations(
         )
 
         if not inventory:
-            continue
+            raise ValueError(f"Inventory record missing for SKU {item.sku}.")
 
         before = inventory.quantity_on_hand
 
         if restock_paid_items:
+            # Prepaid successful orders have already consumed their reservation.
             inventory.quantity_on_hand += item.quantity
+
             variant = db.get(ProductVariant, item.variant_id)
             if variant:
                 variant.stock_quantity = inventory.quantity_on_hand
 
             movement_type = "return_restock"
             reason = f"Restocked after cancellation of {order.order_number}"
+
         else:
-            inventory.reserved_quantity = max(
-                0,
-                inventory.reserved_quantity - item.quantity,
-            )
+            if inventory.reserved_quantity < item.quantity:
+                raise ValueError(f"Reservation inconsistency for SKU {item.sku}.")
+
+            inventory.reserved_quantity -= item.quantity
             movement_type = "reservation_release"
             reason = f"Reservation released for {order.order_number}"
 
@@ -393,9 +438,7 @@ def cancel_customer_order(
         "success": True,
         "order": serialize_order(get_order(db, order.id)),
         "refund_created": bool(
-            payment
-            and order.payment_method == "razorpay"
-            and payment.status == "paid"
+            payment and order.payment_method == "razorpay" and payment.status == "paid"
         ),
     }
 
@@ -457,17 +500,20 @@ def create_return_request(
         if not item:
             raise ValueError("A return item does not belong to this order.")
 
-        already_requested = db.scalar(
-            select(func.coalesce(func.sum(ReturnItem.quantity), 0))
-            .join(
-                ReturnRequest,
-                ReturnRequest.id == ReturnItem.return_request_id,
+        already_requested = (
+            db.scalar(
+                select(func.coalesce(func.sum(ReturnItem.quantity), 0))
+                .join(
+                    ReturnRequest,
+                    ReturnRequest.id == ReturnItem.return_request_id,
+                )
+                .where(
+                    ReturnItem.order_item_id == item.id,
+                    ReturnRequest.status != "rejected",
+                )
             )
-            .where(
-                ReturnItem.order_item_id == item.id,
-                ReturnRequest.status != "rejected",
-            )
-        ) or 0
+            or 0
+        )
 
         if quantity + already_requested > item.quantity:
             raise ValueError(
@@ -553,9 +599,7 @@ def decide_return(
     admin_note: str | None,
 ):
     request = db.scalar(
-        select(ReturnRequest)
-        .where(ReturnRequest.id == return_id)
-        .with_for_update()
+        select(ReturnRequest).where(ReturnRequest.id == return_id).with_for_update()
     )
     if not request or request.status != "requested":
         raise ValueError("Return request not found or already processed.")
@@ -597,9 +641,7 @@ def receive_return(
     admin_note: str | None,
 ):
     request = db.scalar(
-        select(ReturnRequest)
-        .where(ReturnRequest.id == return_id)
-        .with_for_update()
+        select(ReturnRequest).where(ReturnRequest.id == return_id).with_for_update()
     )
 
     if not request or request.status != "approved":
@@ -693,9 +735,7 @@ def receive_return(
 
 
 def list_refunds(db: Session):
-    refunds = db.scalars(
-        select(Refund).order_by(Refund.created_at.desc())
-    ).all()
+    refunds = db.scalars(select(Refund).order_by(Refund.created_at.desc())).all()
 
     return [
         {
@@ -714,9 +754,7 @@ def list_refunds(db: Session):
 
 
 def submit_refund_to_razorpay(db: Session, refund_id: uuid.UUID):
-    refund = db.scalar(
-        select(Refund).where(Refund.id == refund_id).with_for_update()
-    )
+    refund = db.scalar(select(Refund).where(Refund.id == refund_id).with_for_update())
     if not refund:
         raise ValueError("Refund not found.")
 
@@ -754,7 +792,9 @@ def submit_refund_to_razorpay(db: Session, refund_id: uuid.UUID):
         refund.status = "failed"
         refund.failure_reason = str(exc)[:1000]
         db.commit()
-        raise ValueError("Refund provider request failed. Check refund status.") from exc
+        raise ValueError(
+            "Refund provider request failed. Check refund status."
+        ) from exc
 
     refund.provider_refund_id = result.get("id")
     refund.status = "processing"
@@ -775,9 +815,7 @@ def update_refund_status(
     admin_id: uuid.UUID,
     note: str | None = None,
 ):
-    refund = db.scalar(
-        select(Refund).where(Refund.id == refund_id).with_for_update()
-    )
+    refund = db.scalar(select(Refund).where(Refund.id == refund_id).with_for_update())
     if not refund:
         raise ValueError("Refund not found.")
 
@@ -815,9 +853,7 @@ def update_refund_status(
 
 
 def get_or_create_invoice(db: Session, order: Order) -> Invoice:
-    invoice = db.scalar(
-        select(Invoice).where(Invoice.order_id == order.id)
-    )
+    invoice = db.scalar(select(Invoice).where(Invoice.order_id == order.id))
     if invoice:
         return invoice
 

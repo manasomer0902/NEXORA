@@ -26,17 +26,16 @@ def password_needs_rehash(password_hash: str) -> bool:
     return password_hasher.check_needs_rehash(password_hash)
 
 
-def create_access_token(user_id: str) -> str:
+def create_access_token(user_id: str, session_id: str) -> str:
     now = datetime.now(timezone.utc)
-
     payload = {
         "sub": user_id,
+        "sid": session_id,
         "type": "access",
         "iat": now,
         "exp": now + timedelta(minutes=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES),
         "jti": secrets.token_urlsafe(16),
     }
-
     return jwt.encode(
         payload,
         settings.JWT_SECRET_KEY,
@@ -50,10 +49,8 @@ def decode_access_token(token: str) -> dict:
         settings.JWT_SECRET_KEY,
         algorithms=[settings.JWT_ALGORITHM],
     )
-
     if payload.get("type") != "access":
         raise jwt.InvalidTokenError("Invalid token type.")
-
     return payload
 
 

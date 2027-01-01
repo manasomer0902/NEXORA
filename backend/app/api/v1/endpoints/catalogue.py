@@ -293,8 +293,27 @@ def admin_update_product(
         exclude_unset=True,
     )
 
-    if "category_id" in changes and not db.get(Category, changes["category_id"]):
-        raise HTTPException(404, "Category not found.")
+
+    if "category_id" in changes:
+        category = db.get(Category, changes["category_id"])
+        if not category:
+            raise HTTPException(404, "Category not found.")
+
+    if changes.get("is_active") is True:
+        active_variant_exists = db.scalar(
+            select(ProductVariant.id)
+            .where(
+                ProductVariant.product_id == product.id,
+                ProductVariant.is_active.is_(True),
+            )
+            .limit(1)
+        )
+
+        if not active_variant_exists:
+            raise HTTPException(
+                409,
+                "A product needs at least one active variant before activation.",
+            )
 
     for key, value in changes.items():
         setattr(product, key, value)

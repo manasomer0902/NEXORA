@@ -31,8 +31,16 @@ from app.api.dependencies import get_current_user
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
-def set_auth_cookies(response: Response, user: User, refresh_token: str):
-    access_token = create_access_token(str(user.id))
+def set_auth_cookies(
+    response: Response,
+    user: User,
+    session: AuthSession,
+    refresh_token: str,
+):
+    access_token = create_access_token(
+        str(user.id),
+        str(session.id),
+    )
 
     secure = settings.COOKIE_SECURE
     samesite = settings.COOKIE_SAMESITE
@@ -122,7 +130,7 @@ def register(
             detail="An account with this email already exists.",
         )
 
-    set_auth_cookies(response, user, refresh_token)
+    set_auth_cookies(response, user, session, refresh_token)
 
     return {
         "success": True,
@@ -155,7 +163,7 @@ def login(
     session, refresh_token = create_auth_session(db, user)
     db.commit()
 
-    set_auth_cookies(response, user, refresh_token)
+    set_auth_cookies(response, user, session, refresh_token)
 
     return {
         "success": True,
@@ -221,7 +229,7 @@ def refresh_session(
 
     db.commit()
 
-    set_auth_cookies(response, user, new_refresh_token)
+    set_auth_cookies(response, user, session, new_refresh_token)
 
     return {
         "success": True,

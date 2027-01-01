@@ -1,4 +1,3 @@
-
 from app.core.database import Base
 from app.models.auth_session import AuthSession
 from app.models.user import User
@@ -23,6 +22,8 @@ from app.models.order_lifecycle import (
     Invoice,
     PaymentEvent,
 )
+
+from app.models.storefront import StorefrontConfig, NewsletterSubscriber
 
 __all__ = [
     "Base",
@@ -51,4 +52,6 @@ __all__ = [
     "Refund",
     "Invoice",
     "PaymentEvent",
+    "StorefrontConfig",
+    "NewsletterSubscriber",
 ]

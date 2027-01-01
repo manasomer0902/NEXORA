@@ -1,3 +1,4 @@
+
 import uuid
 from decimal import Decimal
 
@@ -45,6 +46,7 @@ class CheckoutSettingsUpdate(BaseModel):
     free_shipping_threshold: Decimal | None = Field(default=None, ge=0)
     tax_rate_percent: Decimal | None = Field(default=None, ge=0, le=100)
     quote_expiry_minutes: int | None = Field(default=None, ge=1, le=60)
+    return_window_days: int | None = Field(default=None, ge=0, le=60)
     shipping_methods: list[dict] | None = None
     payment_methods: list[dict] | None = None
 

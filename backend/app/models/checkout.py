@@ -1,3 +1,4 @@
+
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -70,6 +71,9 @@ class CheckoutSettings(Base):
     )
     quote_expiry_minutes: Mapped[int] = mapped_column(
         Integer, default=10, nullable=False
+    )
+    return_window_days: Mapped[int] = mapped_column(
+        Integer, default=7, nullable=False
     )
     shipping_methods: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     payment_methods: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
@@ -178,6 +182,10 @@ class Order(Base):
 
     coupon_code: Mapped[str | None] = mapped_column(String(50))
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delivered_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )

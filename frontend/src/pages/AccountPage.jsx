@@ -106,14 +106,6 @@ export default function AccountPage({ user, onLogout, onRefresh }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    setProfile({
-      full_name: user?.full_name || "",
-      phone: user?.phone || "",
-    });
-  }, [user?.full_name, user?.phone]);
-
-
-  useEffect(() => {
     let active = true;
 
     async function loadAccountData() {

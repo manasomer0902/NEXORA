@@ -13,7 +13,6 @@ import {
   addCustomerCartItem,
   addCustomerWishlistItem,
   clearCustomerCart,
-  clearCustomerWishlist,
   getCustomerCart,
   getCustomerWishlist,
   mergeGuestCart,

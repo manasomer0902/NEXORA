@@ -1066,7 +1066,6 @@ function AccountSession() {
 
   useEffect(() => {
     if (path === "/login" || path === "/register") {
-      setLoading(false);
       return;
     }
 

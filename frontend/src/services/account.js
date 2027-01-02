@@ -5,6 +5,11 @@ export async function loginCustomer(credentials) {
   return response.data;
 }
 
+export async function loginAdmin(credentials) {
+  const response = await api.post("/auth/admin/login", credentials);
+  return response.data;
+}
+
 export async function registerCustomer(details) {
   const response = await api.post("/auth/register", details);
   return response.data;

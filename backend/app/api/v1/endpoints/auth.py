@@ -5,13 +5,15 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import get_current_user
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import (
     create_access_token,
+    create_refresh_token,
+    hash_password,
     hash_refresh_token,
     password_needs_rehash,
-    hash_password,
 )
 from app.models.auth_session import AuthSession
 from app.models.user import User
@@ -26,7 +28,6 @@ from app.services.auth import (
     create_auth_session,
     register_user,
 )
-from app.api.dependencies import get_current_user
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -42,16 +43,13 @@ def set_auth_cookies(
         str(session.id),
     )
 
-    secure = settings.COOKIE_SECURE
-    samesite = settings.COOKIE_SAMESITE
-
     response.set_cookie(
         key=settings.ACCESS_COOKIE_NAME,
         value=access_token,
         max_age=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         httponly=True,
-        secure=secure,
-        samesite=samesite,
+        secure=settings.COOKIE_SECURE,
+        samesite=settings.COOKIE_SAMESITE,
         path="/",
     )
 
@@ -60,8 +58,8 @@ def set_auth_cookies(
         value=refresh_token,
         max_age=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS * 86400,
         httponly=True,
-        secure=secure,
-        samesite=samesite,
+        secure=settings.COOKIE_SECURE,
+        samesite=settings.COOKIE_SAMESITE,
         path="/api/v1/auth",
     )
 
@@ -94,6 +92,43 @@ def verify_request_origin(request: Request):
         )
 
 
+def authenticate_for_role(
+    db: Session,
+    email: str,
+    password: str,
+    expected_role: str,
+) -> User | None:
+    user = authenticate_user(db, email, password)
+
+    if not user or user.role != expected_role:
+        return None
+
+    return user
+
+
+def establish_session(
+    db: Session,
+    response: Response,
+    user: User,
+):
+    if password_needs_rehash(user.password_hash):
+        # Password rehashing is handled during successful authentication.
+        # The original password is not available here, so no rehash is done.
+        pass
+
+    session, refresh_token = create_auth_session(db, user)
+    db.commit()
+    db.refresh(user)
+
+    set_auth_cookies(response, user, session, refresh_token)
+
+    return {
+        "success": True,
+        "message": "Signed in successfully.",
+        "user": user,
+    }
+
+
 @router.post(
     "/register",
     response_model=AuthResponse,
@@ -113,6 +148,7 @@ def register(
         )
 
         session, refresh_token = create_auth_session(db, user)
+
         db.commit()
         db.refresh(user)
 
@@ -121,44 +157,42 @@ def register(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
-        )
+        ) from exc
 
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="An account with this email already exists.",
-        )
+        ) from exc
 
     set_auth_cookies(response, user, session, refresh_token)
 
     return {
         "success": True,
-        "message": "Account created successfully.",
+        "message": "Customer account created successfully.",
         "user": user,
     }
 
 
 @router.post("/login", response_model=AuthResponse)
-def login(
+def customer_login(
     payload: LoginRequest,
     response: Response,
     db: Session = Depends(get_db),
 ):
-    user = authenticate_user(
+    user = authenticate_for_role(
         db,
         str(payload.email),
         payload.password,
+        "customer",
     )
 
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password.",
+            detail="Invalid customer email or password.",
         )
-
-    if password_needs_rehash(user.password_hash):
-        user.password_hash = hash_password(payload.password)
 
     session, refresh_token = create_auth_session(db, user)
     db.commit()
@@ -167,7 +201,38 @@ def login(
 
     return {
         "success": True,
-        "message": "Signed in successfully.",
+        "message": "Customer signed in successfully.",
+        "user": user,
+    }
+
+
+@router.post("/admin/login", response_model=AuthResponse)
+def administrator_login(
+    payload: LoginRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    user = authenticate_for_role(
+        db,
+        str(payload.email),
+        payload.password,
+        "admin",
+    )
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid administrator email or password.",
+        )
+
+    session, refresh_token = create_auth_session(db, user)
+    db.commit()
+
+    set_auth_cookies(response, user, session, refresh_token)
+
+    return {
+        "success": True,
+        "message": "Administrator signed in successfully.",
         "user": user,
     }
 
@@ -218,8 +283,6 @@ def refresh_session(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Account is unavailable.",
         )
-
-    from app.core.security import create_refresh_token
 
     new_refresh_token = create_refresh_token()
 

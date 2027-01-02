@@ -1,4 +1,3 @@
-
 import { useState } from "react";
 import {
   LayoutDashboard,
@@ -14,6 +13,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
+
 import { logoutCustomer } from "../../services/account";
 
 const navigation = [
@@ -68,7 +68,7 @@ export default function AdminLayout({ user }) {
     try {
       await logoutCustomer();
     } finally {
-      navigate("/login", { replace: true });
+      navigate("/admin/login", { replace: true });
       window.location.reload();
     }
   }
@@ -90,6 +90,7 @@ export default function AdminLayout({ user }) {
       >
         <div className="admin-brand">
           <span className="admin-brand-icon">N.</span>
+
           <div>
             <strong>NEXORA</strong>
             <small>ADMIN CONSOLE</small>
@@ -130,7 +131,12 @@ export default function AdminLayout({ user }) {
         </nav>
 
         <div className="admin-sidebar-bottom">
-          <a className="admin-store-link" href="/" target="_blank" rel="noreferrer">
+          <a
+            className="admin-store-link"
+            href="/"
+            target="_blank"
+            rel="noreferrer"
+          >
             <ExternalLink size={17} />
             View storefront
           </a>
@@ -163,8 +169,12 @@ export default function AdminLayout({ user }) {
 
           <div className="admin-topbar-user">
             <div className="admin-avatar">
-              {(user?.full_name || "A").trim().charAt(0).toUpperCase()}
+              {(user?.full_name || "A")
+                .trim()
+                .charAt(0)
+                .toUpperCase()}
             </div>
+
             <div>
               <strong>{user?.full_name || "Administrator"}</strong>
               <span>Administrator</span>

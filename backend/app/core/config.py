@@ -27,7 +27,11 @@ class Settings(BaseSettings):
 
     FRONTEND_URL: str = "http://localhost:5173"
 
-    # Razorpay test credentials. Keep these out of source control.
+    # Private one-time administrator bootstrap configuration.
+    ADMIN_BOOTSTRAP_NAME: str = ""
+    ADMIN_BOOTSTRAP_EMAIL: str = ""
+    ADMIN_BOOTSTRAP_PASSWORD: str = ""
+
     RAZORPAY_KEY_ID: str = ""
     RAZORPAY_KEY_SECRET: str = ""
     RAZORPAY_ENABLED: bool = False

@@ -1,4 +1,3 @@
-
 import { Navigate, useLocation } from "react-router-dom";
 
 export default function AdminProtectedRoute({
@@ -17,18 +16,14 @@ export default function AdminProtectedRoute({
     );
   }
 
-  if (!user) {
+  if (!user || user.role !== "admin") {
     return (
       <Navigate
-        to="/login"
+        to="/admin/login"
         replace
         state={{ from: location }}
       />
     );
-  }
-
-  if (user.role !== "admin") {
-    return <Navigate to="/" replace />;
   }
 
   return children;

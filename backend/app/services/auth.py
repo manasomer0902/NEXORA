@@ -26,7 +26,9 @@ def register_user(
 ) -> User:
     normalized_email = normalize_email(email)
 
-    existing_user = db.scalar(select(User).where(User.email == normalized_email))
+    existing_user = db.scalar(
+        select(User).where(User.email == normalized_email)
+    )
 
     if existing_user:
         raise ValueError("An account with this email already exists.")
@@ -51,9 +53,14 @@ def authenticate_user(
 ) -> User | None:
     normalized_email = normalize_email(email)
 
-    user = db.scalar(select(User).where(User.email == normalized_email))
+    user = db.scalar(
+        select(User).where(User.email == normalized_email)
+    )
 
-    if not user or not verify_password(password, user.password_hash):
+    if not user:
+        return None
+
+    if not verify_password(password, user.password_hash):
         return None
 
     if not user.is_active:

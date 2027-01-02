@@ -31,6 +31,7 @@ import {
   X,
   Sparkles,
   Mail,
+  KeyRound,
 } from "lucide-react";
 
 import SocialLinks from "./components/common/SocialLinks";
@@ -827,7 +828,18 @@ function Footer() {
           © {new Date().getFullYear()} NEXORA. All rights reserved.
         </span>
 
-        <span>Designed for everyday living.</span>
+        <span className="footer-bottom-right">
+          <span>Designed for everyday living.</span>
+
+          <a
+            href="/admin/login"
+            className="footer-admin-access"
+            aria-label="Administrator access"
+            title="Administrator access"
+          >
+            <KeyRound size={13} strokeWidth={1.7} />
+          </a>
+        </span>
       </div>
     </footer>
   );

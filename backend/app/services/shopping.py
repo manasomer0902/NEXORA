@@ -75,7 +75,7 @@ def get_available_variant(
     )
 
     if lock:
-        query = query.with_for_update()
+        query = query.with_for_update(of=ProductVariant)
 
     variant = db.scalar(query)
 

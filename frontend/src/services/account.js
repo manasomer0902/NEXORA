@@ -1,4 +1,3 @@
-
 import api from "../config/api";
 
 export async function loginCustomer(credentials) {
@@ -58,5 +57,23 @@ export async function getCustomerOrders(params = {}) {
 
 export async function getCustomerOrder(orderId) {
   const response = await api.get(`/users/me/orders/${orderId}`);
+  return response.data;
+}
+
+export async function getCustomerOrderHistory(orderId) {
+  const response = await api.get(
+    `/users/me/orders/${orderId}/history`
+  );
+  return response.data;
+}
+
+export async function downloadCustomerInvoice(orderId) {
+  const response = await api.get(
+    `/users/me/orders/${orderId}/invoice`,
+    {
+      responseType: "blob",
+    }
+  );
+
   return response.data;
 }

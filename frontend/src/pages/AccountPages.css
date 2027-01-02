@@ -758,3 +758,46 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Customer account address actions and invoice */
+
+.account-address-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+}
+
+.account-panel-description {
+  margin: 8px 0 14px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.account-address-card > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-address-actions .account-delete-button {
+  transition:
+    color 180ms ease,
+    border-color 180ms ease,
+    transform 180ms ease;
+}
+
+.account-address-actions .account-delete-button:hover {
+  transform: translateY(-1px);
+  color: var(--color-brand);
+  border-color: var(--color-brand);
+}
+
+@media (max-width: 480px) {
+  .account-address-card {
+    flex-wrap: wrap;
+  }
+
+  .account-address-actions {
+    margin-left: auto;
+  }
+}

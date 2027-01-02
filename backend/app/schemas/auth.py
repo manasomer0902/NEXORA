@@ -18,6 +18,7 @@ class UserResponse(BaseModel):
     id: uuid.UUID
     full_name: str
     email: EmailStr
+    phone: str | None = None
     role: str
     is_active: bool
     is_verified: bool

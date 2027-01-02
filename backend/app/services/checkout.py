@@ -155,6 +155,25 @@ def delete_address(
 
 def get_checkout_config(db: Session) -> dict:
     config = get_settings(db)
+
+    shipping_methods = [
+        method for method in config.shipping_methods if method.get("is_active", True)
+    ]
+
+    payment_methods = []
+
+    for method in config.payment_methods:
+        if not method.get("is_active", True):
+            continue
+
+        method_id = str(method.get("id", method.get("code", ""))).lower()
+
+        # Never advertise Razorpay when the backend gateway is disabled.
+        if method_id == "razorpay" and not settings.RAZORPAY_ENABLED:
+            continue
+
+        payment_methods.append(method)
+
     return {
         "currency": config.currency,
         "minimum_order_amount": float(config.minimum_order_amount),
@@ -163,8 +182,8 @@ def get_checkout_config(db: Session) -> dict:
         "tax_rate_percent": float(config.tax_rate_percent),
         "quote_expiry_minutes": config.quote_expiry_minutes,
         "return_window_days": config.return_window_days,
-        "shipping_methods": config.shipping_methods,
-        "payment_methods": config.payment_methods,
+        "shipping_methods": shipping_methods,
+        "payment_methods": payment_methods,
     }
 
 

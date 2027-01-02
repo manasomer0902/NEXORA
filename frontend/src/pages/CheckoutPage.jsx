@@ -245,7 +245,8 @@ function CheckoutPage() {
         if (!isCurrentRequest) return;
 
         setQuoteError(
-          error.response?.data?.detail ||
+          error.response?.data?.error?.message ||
+            error.response?.data?.detail ||
             error.response?.data?.message ||
             error.message ||
             "We couldn't calculate your order total. Please try again."
@@ -348,8 +349,10 @@ function CheckoutPage() {
       );
     } catch (error) {
       setOrderError(
-        error.response?.data?.detail ||
+        error.response?.data?.error?.message ||
+          error.response?.data?.detail ||
           error.response?.data?.message ||
+          error.message ||
           "We couldn't place your order. Please try again."
       );
     } finally {

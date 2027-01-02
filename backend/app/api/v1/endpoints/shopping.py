@@ -10,6 +10,7 @@ from app.schemas.shopping import (
     CartItemCreate,
     CartItemUpdate,
     GuestCartMergeRequest,
+    GuestWishlistMergeRequest,
 )
 from app.services import shopping
 
@@ -38,10 +39,7 @@ def read_cart(
     }
 
 
-@router.post(
-    "/cart/items",
-    status_code=status.HTTP_200_OK,
-)
+@router.post("/cart/items", status_code=status.HTTP_200_OK)
 def add_item_to_cart(
     payload: CartItemCreate,
     db: Session = Depends(get_db),
@@ -181,6 +179,29 @@ def add_item_to_wishlist(
     return {
         "success": True,
         "message": "Product added to wishlist.",
+        "wishlist": wishlist,
+    }
+
+
+@router.post("/wishlist/merge")
+def merge_guest_wishlist(
+    payload: GuestWishlistMergeRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    try:
+        wishlist = shopping.merge_guest_wishlist(
+            db,
+            user.id,
+            payload.product_ids,
+        )
+    except ValueError as exc:
+        db.rollback()
+        shopping_error(exc)
+
+    return {
+        "success": True,
+        "message": "Guest wishlist merged successfully.",
         "wishlist": wishlist,
     }
 

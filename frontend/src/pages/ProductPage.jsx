@@ -130,32 +130,52 @@ export default function ProductPage() {
 
   const wishlisted = product ? isWishlisted(product.id) : false;
 
-  function handleAddToCart() {
+  async function handleAddToCart() {
     if (!product || !selectedVariant || !available) return;
 
-    addToCart({
-      product_id: product.id,
-      product_slug: product.slug,
-      variant_id: selectedVariant.id,
-      quantity,
-    });
+    try {
+      setMessage("");
 
-    setMessage("Added to your shopping bag.");
+      await addToCart({
+        product_id: product.id,
+        product_slug: product.slug,
+        variant_id: selectedVariant.id,
+        quantity,
+      });
+
+      setMessage("Added to your shopping bag.");
+    } catch (error) {
+      setMessage(
+        error.response?.data?.detail ||
+        error.message ||
+        "Unable to add this product to your bag."
+      );
+    }
   }
 
-  function handleWishlist() {
+  async function handleWishlist() {
     if (!product) return;
 
-    toggleWishlist({
-      product_id: product.id,
-      product_slug: product.slug,
-    });
+    try {
+      setMessage("");
 
-    setMessage(
-      wishlisted
-        ? "Removed from your wishlist."
-        : "Added to your wishlist."
-    );
+      await toggleWishlist({
+        product_id: product.id,
+        product_slug: product.slug,
+      });
+
+      setMessage(
+        wishlisted
+          ? "Removed from your wishlist."
+          : "Added to your wishlist."
+      );
+    } catch (error) {
+      setMessage(
+        error.response?.data?.detail ||
+        error.message ||
+        "Unable to update your wishlist."
+      );
+    }
   }
 
   if (loading) {

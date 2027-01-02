@@ -36,6 +36,8 @@ export default function CartPage() {
   const [resolvedItems, setResolvedItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [busyItem, setBusyItem] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -86,7 +88,9 @@ export default function CartPage() {
   const subtotal = useMemo(() => {
     return resolvedItems.reduce((total, entry) => {
       const price = Number(
-        entry.variant?.price ?? entry.product?.price
+        entry.item.unit_price ??
+        entry.variant?.price ??
+        entry.product?.price
       );
 
       if (!Number.isFinite(price)) {
@@ -96,6 +100,52 @@ export default function CartPage() {
       return total + price * entry.item.quantity;
     }, 0);
   }, [resolvedItems]);
+
+  async function handleQuantityChange(
+    productId,
+    variantId,
+    quantity
+  ) {
+    const key = `${productId}-${variantId}`;
+
+    try {
+      setActionError("");
+      setBusyItem(key);
+
+      await updateCartQuantity(
+        productId,
+        variantId,
+        quantity
+      );
+    } catch (error) {
+      setActionError(
+        error.response?.data?.detail ||
+        error.message ||
+        "Unable to update cart quantity."
+      );
+    } finally {
+      setBusyItem(null);
+    }
+  }
+
+  async function handleRemoveItem(productId, variantId) {
+    const key = `${productId}-${variantId}`;
+
+    try {
+      setActionError("");
+      setBusyItem(key);
+
+      await removeFromCart(productId, variantId);
+    } catch (error) {
+      setActionError(
+        error.response?.data?.detail ||
+        error.message ||
+        "Unable to remove this item."
+      );
+    } finally {
+      setBusyItem(null);
+    }
+  }
 
   if (loading) {
     return (
@@ -145,6 +195,15 @@ export default function CartPage() {
         </p>
       </div>
 
+      {actionError && (
+        <div
+          className="shopping-feedback"
+          role="alert"
+        >
+          {actionError}
+        </div>
+      )}
+
       {!resolvedItems.length ? (
         <div className="shopping-state">
           <ShoppingBag size={38} />
@@ -168,16 +227,21 @@ export default function CartPage() {
           <div className="cart-items">
             {resolvedItems.map(({ item, product, variant }) => {
               const image =
+                item.image_url ||
                 product.primary_image_url ||
                 product.image_url ||
                 product.images?.[0]?.image_url;
 
               const price = Number(
-                variant?.price ?? product.price
+                item.unit_price ??
+                variant?.price ??
+                product.price
               );
 
               const stock = Number(
-                variant?.stock_quantity ?? 0
+                item.available_quantity ??
+                variant?.stock_quantity ??
+                0
               );
 
               const available =
@@ -186,16 +250,22 @@ export default function CartPage() {
                 stock > 0;
 
               const variantLabel =
+                item.variant_name ||
                 variant?.name ||
                 variant?.label ||
                 Object.values(
                   variant?.attributes || {}
                 ).join(" / ");
 
+              const itemKey =
+                `${item.product_id}-${item.variant_id}`;
+
+              const isBusy = busyItem === itemKey;
+
               return (
                 <article
                   className="cart-item"
-                  key={`${item.product_id}-${item.variant_id}`}
+                  key={item.cart_item_id || itemKey}
                 >
                   <Link
                     to={`/product/${product.slug}`}
@@ -232,14 +302,20 @@ export default function CartPage() {
                       </p>
                     )}
 
+                    {available && item.quantity > stock && (
+                      <p className="cart-warning">
+                        Only {stock} units are currently available.
+                      </p>
+                    )}
+
                     <div className="cart-item-controls">
                       <div className="quantity-control">
                         <button
                           type="button"
                           aria-label="Decrease quantity"
-                          disabled={item.quantity <= 1}
+                          disabled={isBusy || item.quantity <= 1}
                           onClick={() =>
-                            updateCartQuantity(
+                            handleQuantityChange(
                               item.product_id,
                               item.variant_id,
                               item.quantity - 1
@@ -255,11 +331,12 @@ export default function CartPage() {
                           type="button"
                           aria-label="Increase quantity"
                           disabled={
+                            isBusy ||
                             !available ||
-                            item.quantity >= stock
+                            item.quantity >= Math.min(stock, 99)
                           }
                           onClick={() =>
-                            updateCartQuantity(
+                            handleQuantityChange(
                               item.product_id,
                               item.variant_id,
                               item.quantity + 1
@@ -273,15 +350,16 @@ export default function CartPage() {
                       <button
                         type="button"
                         className="cart-remove-button"
+                        disabled={isBusy}
                         onClick={() =>
-                          removeFromCart(
+                          handleRemoveItem(
                             item.product_id,
                             item.variant_id
                           )
                         }
                       >
                         <Trash2 size={15} />
-                        Remove
+                        {isBusy ? "Please wait..." : "Remove"}
                       </button>
                     </div>
                   </div>
@@ -313,13 +391,12 @@ export default function CartPage() {
               will be calculated during checkout.
             </p>
 
-            {/* Checkout will be implemented in Phase 09. */}
             <Link
-                to="/account/checkout"
-                className="shopping-primary-button cart-checkout-button"
+              to="/account/checkout"
+              className="shopping-primary-button cart-checkout-button"
             >
-                Proceed to checkout
-                <ArrowRight size={16} />
+              Proceed to checkout
+              <ArrowRight size={16} />
             </Link>
 
             <Link

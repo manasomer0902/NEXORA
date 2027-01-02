@@ -21,6 +21,10 @@ class GuestCartMergeRequest(BaseModel):
     items: list[GuestCartItem] = Field(max_length=100)
 
 
+class GuestWishlistMergeRequest(BaseModel):
+    product_ids: list[uuid.UUID] = Field(max_length=200)
+
+
 class CartItemResponse(BaseModel):
     id: uuid.UUID
     product_id: uuid.UUID

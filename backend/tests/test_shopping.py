@@ -9,6 +9,7 @@ from app.schemas.shopping import (
     CartItemCreate,
     CartItemUpdate,
     GuestCartMergeRequest,
+    GuestWishlistMergeRequest,
 )
 
 client = TestClient(app)
@@ -139,3 +140,41 @@ def test_guest_cart_merge_rejects_more_than_100_items():
 
     with pytest.raises(ValidationError):
         GuestCartMergeRequest.model_validate({"items": items})
+
+
+def test_guest_wishlist_merge_requires_authentication():
+    response = client.post(
+        "/api/v1/wishlist/merge",
+        json={"product_ids": []},
+    )
+
+    assert response.status_code == 401
+
+
+def test_guest_wishlist_merge_accepts_multiple_products():
+    first_product = uuid.uuid4()
+    second_product = uuid.uuid4()
+
+    payload = GuestWishlistMergeRequest.model_validate(
+        {
+            "product_ids": [
+                str(first_product),
+                str(second_product),
+            ]
+        }
+    )
+
+    assert len(payload.product_ids) == 2
+
+
+def test_guest_wishlist_merge_accepts_empty_list():
+    payload = GuestWishlistMergeRequest.model_validate({"product_ids": []})
+
+    assert payload.product_ids == []
+
+
+def test_guest_wishlist_merge_rejects_more_than_200_products():
+    product_ids = [str(uuid.uuid4()) for _ in range(201)]
+
+    with pytest.raises(ValidationError):
+        GuestWishlistMergeRequest.model_validate({"product_ids": product_ids})

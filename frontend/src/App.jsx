@@ -1034,68 +1034,92 @@ function AccountSession() {
   const location = useLocation();
   const path = location.pathname;
 
-  // Refresh the current user after login or registration
+  const {
+    syncAuthenticatedShopping,
+    resetShoppingSession,
+  } = useShopping();
+
+
   const refreshUser = useCallback(async () => {
     try {
       const data = await getCurrentCustomer();
       const currentUser = data?.user || data;
 
+      if (!currentUser?.id) {
+        throw new Error("Authentication could not be verified.");
+      }
+
       setUser(currentUser);
 
+      await syncAuthenticatedShopping();
+
       return currentUser;
-    } catch {
+    } catch (error) {
       setUser(null);
-      return null;
+      resetShoppingSession();
+      throw error;
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [syncAuthenticatedShopping, resetShoppingSession]);
 
-  // Load the current authenticated user when the session mounts
 
-  // Load the authenticated user only on protected account pages.
-  // Login and registration do not need an existing session.
   useEffect(() => {
     if (path === "/login" || path === "/register") {
+      setLoading(false);
       return;
     }
 
     let active = true;
 
-    getCurrentCustomer()
-      .then((data) => {
-        if (active) {
-          setUser(data?.user || data);
+    async function loadSession() {
+      try {
+        const data = await getCurrentCustomer();
+        const currentUser = data?.user || data;
+
+        if (!currentUser?.id) {
+          throw new Error("No authenticated customer.");
         }
-      })
-      .catch(() => {
+
+        if (active) {
+          setUser(currentUser);
+        }
+
+        await syncAuthenticatedShopping();
+      } catch {
         if (active) {
           setUser(null);
+          resetShoppingSession();
         }
-      })
-      .finally(() => {
+      } finally {
         if (active) {
           setLoading(false);
         }
-      });
+      }
+    }
+
+    loadSession();
 
     return () => {
       active = false;
     };
-  }, [path]);
+  }, [
+    path,
+    syncAuthenticatedShopping,
+    resetShoppingSession,
+  ]);
 
 
-  // Customer logout
   async function handleLogout() {
     try {
       await logoutCustomer();
     } finally {
       setUser(null);
+      resetShoppingSession();
     }
   }
 
 
-  // Registration page
   if (path === "/register") {
     return (
       <>
@@ -1106,7 +1130,7 @@ function AccountSession() {
     );
   }
 
-  // Login page
+
   if (path === "/login") {
     return (
       <>
@@ -1117,24 +1141,22 @@ function AccountSession() {
     );
   }
 
-  // Customer account page
+
   if (path === "/account") {
     return (
       <ProtectedRoute user={user} loading={loading}>
         <Header />
-
         <AccountPage
           user={user}
           onLogout={handleLogout}
           onRefresh={refreshUser}
         />
-
         <Footer />
       </ProtectedRoute>
     );
   }
 
-  // Customer checkout page
+
   if (path === "/account/checkout") {
     return (
       <ProtectedRoute user={user} loading={loading}>
@@ -1145,7 +1167,7 @@ function AccountSession() {
     );
   }
 
-  // Customer order details page
+
   if (path.startsWith("/account/orders/")) {
     return (
       <ProtectedRoute user={user} loading={loading}>
@@ -1156,10 +1178,9 @@ function AccountSession() {
     );
   }
 
-  // Unknown customer route
+
   return <HomePage />;
 }
-
 // ============================================================
 // GLOBAL ROUTE LOADING FALLBACK
 // ============================================================
